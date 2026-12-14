@@ -2,6 +2,10 @@
 
 CST Notes organizes surgical technologist notes in Obsidian with a Specialty → Surgeon → Case hierarchy. Cases remain ordinary Markdown files in the user’s vault, and the plugin includes templates, surgeon profiles, glove and gown data, navigation, migrations, reference workflows, and mobile support.
 
+## What’s new in 0.2.0
+
+GU is now Urology. This release adds a simpler mobile Home, faster access to cases, surgeon PA lists, case renaming, cleaner templates and a guided first run. Press Return to leave CST fields. Use the CST Quick Action twice to go Home.
+
 ## Privacy and data
 
 CST Notes is designed for local, offline vault use. It has no external processing service or telemetry and does not require file access outside the active Obsidian vault. Obsidian's own community-plugin update checks are enabled on supported versions; updates are not installed automatically. Import from clipboard reads the clipboard only when pressed. No real surgeon records, cases, clinical notes, backups, diagnostics, or other user data are included in this repository or release. The onboarding example is fictional teaching content.
@@ -34,7 +38,7 @@ GitHub releases attach these files:
 
 ## Library export
 
-**Admin → Export / Data Portability** prepares a single offline `.cstpack` for PeriSlate Cards. It includes original notes, surgeon profiles, templates, references, and supported images. Review the scope and warnings before preparing the package. Packages are unencrypted and can contain sensitive information. See the [release notes](RELEASE-NOTES.md) and [CSTPACK format specification](docs/CSTPACK-1.md).
+**Admin → Export / Data Portability** prepares a single offline `.cstpack` for PeriSlate Cards. It includes original notes, surgeon profiles, templates, references, and supported images. The shared PA directory stays in the vault and is excluded from case sharing and library exports. Review the scope and warnings before preparing the package. Packages are unencrypted and can contain sensitive information. See the [release notes](RELEASE-NOTES.md) and [CSTPACK format specification](docs/CSTPACK-1.md).
 
 Use **Review resource recovery** if a damaged resource index blocks export. When an image is unavailable, **Create recovery note and continue export** lists the affected cases in a note and records the omissions in the package.
 

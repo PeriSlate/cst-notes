@@ -44,7 +44,10 @@ function stripReservedTransferComments(text2) {
 }
 function portableMarkdown(text2) {
   string(text2, "Markdown");
-  return stripReservedTransferComments(text2).replace(/^\uFEFF/, "").replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "").replace(/^([ \t]*)(`{3,}|~{3,})cst-[^\r\n]*\r?\n[\s\S]*?^\1\2[ \t]*$/gm, "").replace(/(`{3,}|~{3,})[^\r\n]*/g, "$1").replace(/`([ \t]*)(?=[=$])/g, "`$1\\").replace(/!\[(?!\[)([^\]\r\n]*)\](?![([])/g, "[$1]").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/&lt;!--([\s\S]*?)--&gt;/g, "<!--$1-->").replace(/\]\(\s*(?:javascript|data|vbscript|file|obsidian):[^)]*\)/gi, "](blocked-link)");
+  return stripReservedTransferComments(text2).replace(/^\uFEFF/, "").replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "").replace(/^([ \t]*)(`{3,}|~{3,})cst-[^\r\n]*\r?\n[\s\S]*?^\1\2[ \t]*$/gm, "").replace(/(`{3,}|~{3,})[^\r\n]*/g, "$1").replace(/`([ \t]*)(?=[=$])/g, "`$1\\").replace(/!\[(?!\[)([^\]\r\n]*)\](?![([])/g, "[$1]").replace(/</g, "&lt;").replace(/&lt;!--([\s\S]*?)--(?:>|&gt;)/g, "<!--$1-->").replace(/\]\(\s*(?:javascript|data|vbscript|file|obsidian):[^)]*\)/gi, "](blocked-link)");
+}
+function restoreTransportEntities(markdown) {
+  return markdown.replace(/&gt;/g, ">");
 }
 function imageReferences(markdown) {
   const refs = [], definitions = /* @__PURE__ */ new Map();
@@ -165,22 +168,22 @@ function parseTransfer(raw) {
     string(data.template.markdown, "template Markdown");
   }
   if (!Array.isArray(data.attachments) || data.attachments.length > TRANSFER_LIMITS.images) fail("Too many attachments.");
-  const names = /* @__PURE__ */ new Set();
+  const names2 = /* @__PURE__ */ new Set();
   for (const attachment of data.attachments) {
     object(attachment, ["name", "data"], "attachment");
-    if (typeof attachment.name !== "string" || !/^image-[0-9]{1,2}\.(png|jpg|gif|webp)$/.test(attachment.name) || names.has(attachment.name)) fail("Invalid, duplicate or unsafe attachment path.");
-    names.add(attachment.name);
+    if (typeof attachment.name !== "string" || !/^image-[0-9]{1,2}\.(png|jpg|gif|webp)$/.test(attachment.name) || names2.has(attachment.name)) fail("Invalid, duplicate or unsafe attachment path.");
+    names2.add(attachment.name);
     decodeTransferImage(attachment);
   }
   const used = /* @__PURE__ */ new Set();
   for (const markdown of [data.case.markdown, ...data.version === 1 ? [data.template.markdown] : []]) {
     if (portableMarkdown(markdown) !== markdown) fail("Bundle contains internal metadata, HTML or active renderer syntax.");
     for (const ref of imageReferences(markdown)) {
-      if (!names.has(ref.target) || ref.raw !== `![[${ref.target}]]`) fail("Unresolved, remote or unsafe image reference.");
+      if (!names2.has(ref.target) || ref.raw !== `![[${ref.target}]]`) fail("Unresolved, remote or unsafe image reference.");
       used.add(ref.target);
     }
   }
-  if (names.size !== used.size) fail("Bundle includes unreferenced attachments.");
+  if (names2.size !== used.size) fail("Bundle includes unreferenced attachments.");
   return data;
 }
 function validateCreatedTemplate(value) {
@@ -191,10 +194,10 @@ function validateCreatedTemplate(value) {
   if (!value.name.trim() || /[\x00-\x1f\x7f]/.test(value.name + value.version)) fail("Invalid created template metadata.");
 }
 function createdTemplateMetadata(fm = {}) {
-  const key4 = own(fm, "cst_created_template") || own(fm, "cst_created_template_version") ? "cst_created_template" : own(fm, "template_created") || own(fm, "template_created_version") ? "template_created" : "template";
-  if (key4 === "template" && own(fm, "cst_transfer_template")) return null;
-  const name = fm[key4];
-  const rawVersion = fm[key4 === "template" ? "template_version" : key4 + "_version"];
+  const key5 = own(fm, "cst_created_template") || own(fm, "cst_created_template_version") ? "cst_created_template" : own(fm, "template_created") || own(fm, "template_created_version") ? "template_created" : "template";
+  if (key5 === "template" && own(fm, "cst_transfer_template")) return null;
+  const name = fm[key5];
+  const rawVersion = fm[key5 === "template" ? "template_version" : key5 + "_version"];
   if (typeof name !== "string" || !name.trim() || /^(manual|unknown)$/i.test(name.trim())) return null;
   const version2 = typeof rawVersion === "string" ? rawVersion : Number.isSafeInteger(rawVersion) && rawVersion >= 0 ? String(rawVersion) : "";
   const result = { name, version: version2 };
@@ -212,7 +215,7 @@ function fallbackMarkdown(raw) {
   string(raw, "portable file", TRANSFER_LIMITS.bytes);
   const parsed = JSON.parse(raw);
   if (parsed?.format !== FORMAT || typeof parsed.case?.markdown !== "string") fail("No recognizable case Markdown is available.");
-  return portableMarkdown(parsed.case.markdown).replace(/!\[\[/g, "[[").replace(/!\[/g, "[");
+  return restoreTransportEntities(portableMarkdown(parsed.case.markdown)).replace(/!\[\[/g, "[[").replace(/!\[/g, "[");
 }
 function profileConflicts(sender, recipient) {
   return PROFILE_FIELDS.map((field) => ({ field, sender: sender[field] || "", recipient: recipient?.[field] || "", differs: !!recipient && (sender[field] || "") !== (recipient[field] || "") }));
@@ -259,22 +262,22 @@ function createTransferService(plugin, deps) {
   const isFile = (f) => f instanceof deps.TFile;
   const unique = (prefix) => identifier(deps.id(prefix));
   const profileOf = (data) => Object.fromEntries(PROFILE_FIELDS.map((k) => [k, String(data?.[k] || (k === "music" ? "" : "Unknown"))]));
-  const same = (file, expected) => {
+  const same2 = (file, expected) => {
     if (!file || file.path !== expected || lookup(expected) !== file) fail(`Sync changed ${expected}. Reopen the preview.`);
   };
   async function read(file) {
     if (!isFile(file)) fail("Source file is unavailable. Wait for Sync.");
     if (file.stat?.size > TRANSFER_LIMITS.bytes) fail("Source file exceeds 24 MiB.");
     const expected = file.path;
-    same(file, expected);
+    same2(file, expected);
     const text2 = await vault.read(file);
-    same(file, expected);
+    same2(file, expected);
     return { file, path: expected, text: text2 };
   }
   async function check(state) {
-    same(state.file, state.path);
+    same2(state.file, state.path);
     if (await vault.read(state.file) !== state.text) fail(`Content changed in ${state.path}. Reopen the preview.`);
-    same(state.file, state.path);
+    same2(state.file, state.path);
   }
   function vacant(p) {
     if (lookup(p) || (vault.getAllLoadedFiles?.() || []).some((f) => fold(f.path) === fold(p))) fail(`Destination already exists: ${p}. Choose another case name.`);
@@ -297,14 +300,14 @@ function createTransferService(plugin, deps) {
     for (const p of paths) {
       const segments = p.split("/");
       for (let i = 1; i < segments.length; i++) {
-        const key4 = segments.slice(0, i).join("/"), item = lookup(key4);
-        if (item) seen.set(key4, item);
+        const key5 = segments.slice(0, i).join("/"), item = lookup(key5);
+        if (item) seen.set(key5, item);
       }
     }
     return [...seen].map(([path2, file]) => ({ path: path2, file }));
   }
   function guardParents(guards) {
-    for (const state of guards || []) same(state.file, state.path);
+    for (const state of guards || []) same2(state.file, state.path);
   }
   function incomingFolder(p) {
     path(p);
@@ -357,10 +360,10 @@ function createTransferService(plugin, deps) {
             name = known.get(target.path);
             if (!name) {
               const expected = target.path;
-              same(target, expected);
+              same2(target, expected);
               if (target.stat?.size > TRANSFER_LIMITS.imageBytes) fail(`Image is too large: ${expected}`);
               encoded = encodeTransferImage(await vault.readBinary(target));
-              same(target, expected);
+              same2(target, expected);
               state = { file: target, path: expected, data: encoded.data };
             }
           }
@@ -384,9 +387,9 @@ function createTransferService(plugin, deps) {
   }
   async function checkImages(states) {
     for (const state of states || []) {
-      same(state.file, state.path);
+      same2(state.file, state.path);
       if (encodeTransferImage(await vault.readBinary(state.file)).data !== state.data) fail("An image changed. Reopen the preview.");
-      same(state.file, state.path);
+      same2(state.file, state.path);
     }
   }
   async function prepareExport(file) {
@@ -455,7 +458,11 @@ function createTransferService(plugin, deps) {
     await ready();
     const replacementState = replacementFile ? await read(replacementFile) : null;
     await duplicate(bundle, replacementState);
-    const specialty = transferSegment(deps.validatedPathSegment(choice.specialty, "Specialty"), "Specialty");
+    const inputSpecialty = transferSegment(deps.validatedPathSegment(choice.specialty, "Specialty"), "Specialty");
+    const specialty = plugin.specialtyKey?.(inputSpecialty) ?? inputSpecialty;
+    if (choice.existingSpecialty && (specialty !== inputSpecialty || !lookup(path(plugin.contentRoot, inputSpecialty)))) {
+      fail("Selected specialty changed. Reopen import after Sync.");
+    }
     const surgeon = transferSegment(deps.validatedPathSegment(choice.surgeon, "Surgeon", { person: true }), "Surgeon");
     const title = transferSegment(deps.validatedPathSegment(choice.title, "Case title"), "Case title");
     if (replacementState) {
@@ -469,7 +476,7 @@ function createTransferService(plugin, deps) {
       if (!existing) vacant(p);
     }
     const casePath = path(surgeonPath, `${title}.md`);
-    if (replacementState) same(replacementState.file, casePath);
+    if (replacementState) same2(replacementState.file, casePath);
     else vacant(casePath);
     const registryFile = lookup(plugin.surgeonRegistryPath());
     if (!isFile(registryFile)) fail("Surgeon registry unavailable.");
@@ -512,7 +519,7 @@ function createTransferService(plugin, deps) {
     for (const [p, expected] of [[plan.specialtyPath, plan.specialtyObject], [plan.surgeonPath, plan.surgeonObject]]) {
       if (lookup(p) !== expected || expected && expected.path !== p) fail("Destination changed during preview. Reopen import.");
     }
-    if (plan.replacementState) same(plan.replacementState.file, plan.casePath);
+    if (plan.replacementState) same2(plan.replacementState.file, plan.casePath);
     else vacant(plan.casePath);
     vacant(plan.transferRoot);
     vacant(plan.attachmentRoot);
@@ -534,6 +541,7 @@ function createTransferService(plugin, deps) {
       writes.push(plan.transferRoot);
       await vault.create(path(plan.transferRoot, "source.cst.json"), JSON.stringify(plan.bundle, null, 2));
       guardParents(plan.parentGuards);
+      if (!plan.specialtyObject && plugin.specialtyKey && plugin.specialtyKey(plan.specialty) !== plan.specialty) fail("Specialty changed. Reopen import after Sync.");
       if (!plan.specialtyObject) {
         vacant(plan.specialtyPath);
         await plugin.createSpecialty(plan.specialty);
@@ -546,7 +554,7 @@ function createTransferService(plugin, deps) {
         await plugin.createSurgeon({ specialty: plan.specialty, surgeon: plan.surgeon, ...plan.resolved });
         expectedProfile = (await plugin.getRegistrySurgeon(plan.specialty, plan.surgeon, { create: false })).data;
       } else {
-        same(plan.surgeonObject, plan.surgeonPath);
+        same2(plan.surgeonObject, plan.surgeonPath);
         const latest = (await plugin.getRegistrySurgeon(plan.specialty, plan.surgeon, { create: false })).data;
         if (plugin.surgeonRecordFingerprint(latest) !== plan.fingerprint) fail("Recipient profile changed after preview.");
         expectedProfile = latest;
@@ -570,7 +578,7 @@ function createTransferService(plugin, deps) {
         writes.push(plan.attachmentRoot);
         for (const item of plan.bundle.attachments) {
           guardParents(plan.parentGuards);
-          same(destination, plan.surgeonPath);
+          same2(destination, plan.surgeonPath);
           const target = path(plan.attachmentRoot, item.name);
           vacant(target);
           await vault.createBinary(target, decodeTransferImage(item).buffer);
@@ -580,24 +588,24 @@ function createTransferService(plugin, deps) {
       if (plan.bundle.version === 1) await vault.create(path(plan.transferRoot, "Sender template.md"), rewrite(plan.bundle.template.markdown));
       const record = (await plugin.getRegistrySurgeon(plan.specialty, plan.surgeon, { create: false })).data;
       if (!record || plugin.surgeonRecordFingerprint(record) !== plugin.surgeonRecordFingerprint(expectedProfile)) fail("Recipient surgeon profile changed during import.");
-      same(destination, plan.surgeonPath);
+      same2(destination, plan.surgeonPath);
       if (plan.replacementState) await check(plan.replacementState);
       else vacant(plan.casePath);
       if (plan.sourceState) await check(plan.sourceState);
       if (plan.externalSource) await check(plan.externalSource);
       await checkImages(plan.imageStates);
       guardParents(plan.parentGuards);
-      same(destination, plan.surgeonPath);
+      same2(destination, plan.surgeonPath);
       if (plan.replacementState) await check(plan.replacementState);
       else vacant(plan.casePath);
       const createdTemplate = transferCreatedTemplate(plan.bundle);
       const fm = { schema_version: 3, ...plan.externalSource ? {} : { template_initialized: true }, ...createdTemplate ? { template: createdTemplate.name, template_version: createdTemplate.version, cst_created_template: createdTemplate.name, cst_created_template_version: createdTemplate.version } : {}, ...plan.bundle.version === 1 ? { cst_transfer_template: path(plan.transferRoot, "Sender template.md") } : {}, cst_type: "case", cst_id: plan.caseId, specialty: plan.specialty, surgeon: plan.surgeon, surgeon_id: record.cst_id, cst_transfer_id: plan.bundle.id, cst_transfer_source_id: plan.bundle.case.id, ...plan.externalSource ? { cst_external_source: plan.externalSource.path } : {}, ...plan.bundle.case.example ? { cst_example: true } : {} };
-      const content = rewrite(plan.bundle.case.markdown);
-      const heading = /^# [^\r\n]+/m.exec(content);
-      const body = heading ? content.slice(0, heading.index + heading[0].length) + `
+      const content = restoreTransportEntities(rewrite(plan.bundle.case.markdown));
+      const heading2 = /^# [^\r\n]+/m.exec(content);
+      const body = heading2 ? content.slice(0, heading2.index + heading2[0].length) + `
 
 ${deps.CASE_HEADER_BLOCK}
-` + content.slice(heading.index + heading[0].length) : `# ${plan.title}
+` + content.slice(heading2.index + heading2[0].length) : `# ${plan.title}
 
 ${deps.CASE_HEADER_BLOCK}
 
@@ -693,9 +701,9 @@ async function describeTemplateProvenance(plugin, file) {
   let current = null;
   const name = created.name;
   if (name && name !== "manual" && !/[\\/\x00-\x1f]/.test(name) && !/^\.{1,2}$/.test(name)) {
-    let relative = /^Spine-(Cervical|Lumbar|Thoracic)$/.test(name) ? `Spine/${name.slice(6)}` : name.endsWith("-Default") ? "_Default" : name;
-    if (name === "Example") relative = "Example";
-    const templatePath = name === "Example" && plugin.exampleTemplatePath ? plugin.exampleTemplatePath() : plugin.p(`_Templates/Cases/${relative}.md`);
+    let relative2 = /^Spine-(Cervical|Lumbar|Thoracic)$/.test(name) ? `Spine/${name.slice(6)}` : name.endsWith("-Default") ? "_Default" : name;
+    if (name === "Example") relative2 = "Example";
+    const templatePath = name === "Example" && plugin.exampleTemplatePath ? plugin.exampleTemplatePath() : plugin.p(`_Templates/Cases/${relative2}.md`);
     const template = plugin.app.vault.getAbstractFileByPath(templatePath);
     if (template?.extension === "md" && plugin.isTemplatePath(templatePath)) {
       try {
@@ -716,24 +724,24 @@ async function pruneTemplateRevisions(plugin, file, currentVersion, expectedText
   const root = vault.getAbstractFileByPath(rootPath);
   const versions = plugin.templateVersionFilesReadOnly(path);
   const latest = versions.at(-1);
-  const stale2 = versions.filter((entry) => entry.n <= currentVersion - TEMPLATE_REVISIONS_TO_KEEP);
-  if (!stale2.length) return 0;
+  const stale3 = versions.filter((entry) => entry.n <= currentVersion - TEMPLATE_REVISIONS_TO_KEEP);
+  if (!stale3.length) return 0;
   if (typeof vault.trash !== "function") throw new Error("Template cleanup paused: the vault trash service is unavailable.");
-  const conflict3 = () => new Error("Template cleanup paused because the template or revision history changed. Wait for Sync, then retry.");
+  const conflict4 = () => new Error("Template cleanup paused because the template or revision history changed. Wait for Sync, then retry.");
   const remaining = new Set(versions.map((entry) => entry.file));
   const stamp2 = (item) => [item.stat?.mtime, item.stat?.ctime, item.stat?.size].join(":");
   const states = new Map(versions.map((entry) => [entry.file, { path: entry.file.path, stamp: stamp2(entry.file), n: entry.n }]));
   const templateStamp = stamp2(file);
   const assertState = () => {
     plugin.assertVaultFilePath(file, path, "Template moved or was replaced during revision cleanup.");
-    if (plugin.templateVersionRoot(path) !== rootPath || vault.getAbstractFileByPath(rootPath) !== root || root?.path !== rootPath) throw conflict3();
-    if (plugin.unloading || plugin.settings?.resetNeedsReview || stamp2(file) !== templateStamp) throw conflict3();
+    if (plugin.templateVersionRoot(path) !== rootPath || vault.getAbstractFileByPath(rootPath) !== root || root?.path !== rootPath) throw conflict4();
+    if (plugin.unloading || plugin.settings?.resetNeedsReview || stamp2(file) !== templateStamp) throw conflict4();
     const live = plugin.templateVersionFilesReadOnly(path);
     if (live.length !== remaining.size || live.some((entry) => {
       const state = states.get(entry.file);
       return !remaining.has(entry.file) || !state || state.n !== entry.n || state.path !== entry.file.path || state.stamp !== stamp2(entry.file);
-    })) throw conflict3();
-    if (!latest || latest.n !== currentVersion || live.at(-1)?.file !== latest.file) throw conflict3();
+    })) throw conflict4();
+    if (!latest || latest.n !== currentVersion || live.at(-1)?.file !== latest.file) throw conflict4();
   };
   const verifyCurrent = async () => {
     assertState();
@@ -741,11 +749,11 @@ async function pruneTemplateRevisions(plugin, file, currentVersion, expectedText
     assertState();
     const savedText = await vault.read(latest.file);
     assertState();
-    if (activeText !== expectedText || savedText !== expectedText) throw conflict3();
+    if (activeText !== expectedText || savedText !== expectedText) throw conflict4();
   };
   await verifyCurrent();
   const plans = [];
-  for (const entry of stale2) {
+  for (const entry of stale3) {
     const revisionPath = `${rootPath}/v${entry.n}.md`;
     plugin.assertVaultFilePath(entry.file, revisionPath, "Template revision moved or was replaced before cleanup.");
     const text2 = await vault.read(entry.file);
@@ -760,11 +768,11 @@ async function pruneTemplateRevisions(plugin, file, currentVersion, expectedText
     const text2 = await vault.read(plan.file);
     assertState();
     plugin.assertVaultFilePath(plan.file, plan.path, "Template revision moved or was replaced during cleanup.");
-    if (text2 !== plan.text) throw conflict3();
+    if (text2 !== plan.text) throw conflict4();
     const nonce = globalThis.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
     const stagedName = "r" + nonce.replace(/-/g, "").slice(0, Math.min(15, plan.file.name.length - 1));
     const stagedPath = `${rootPath}/${stagedName}`;
-    if (vault.getAbstractFileByPath(stagedPath)) throw conflict3();
+    if (vault.getAbstractFileByPath(stagedPath)) throw conflict4();
     try {
       await plugin.renameVaultItem(plan.file, stagedPath, plan.path);
       remaining.delete(plan.file);
@@ -774,9 +782,9 @@ async function pruneTemplateRevisions(plugin, file, currentVersion, expectedText
       const stagedText = await vault.read(plan.file);
       assertState();
       plugin.assertVaultFilePath(plan.file, stagedPath, "Template revision moved during retirement.");
-      if (stagedText !== plan.text || stamp2(plan.file) !== stagedStamp) throw conflict3();
+      if (stagedText !== plan.text || stamp2(plan.file) !== stagedStamp) throw conflict4();
       await vault.trash(plan.file, false);
-      if (vault.getAbstractFileByPath(stagedPath)) throw conflict3();
+      if (vault.getAbstractFileByPath(stagedPath)) throw conflict4();
       removed++;
       assertState();
     } catch (error) {
@@ -804,6 +812,141 @@ var init_template_lifecycle = __esm({
     TEMPLATE_REVISIONS_TO_KEEP = 6;
   }
 });
+
+// src/ui-preferences.mjs
+var UI_PREFERENCES_REVISION = 1;
+var MOBILE_TOOLBAR_COMMANDS = Object.freeze([
+  "editor:undo",
+  "editor:redo",
+  "editor:attach-file",
+  "editor:set-heading",
+  "editor:toggle-bold",
+  "editor:toggle-italics",
+  "editor:toggle-strikethrough",
+  "editor:toggle-highlight",
+  "editor:toggle-bullet-list",
+  "editor:toggle-numbered-list",
+  "editor:indent-list",
+  "editor:unindent-list",
+  "editor:configure-toolbar"
+]);
+var STATE_KEY = "cst-notes-ui-preferences";
+function mobileNavigationReady(app, pluginId = "cst-notes") {
+  if (typeof app.vault?.getConfig !== "function") return false;
+  const command = `${pluginId}:open-app`, ribbon = `${pluginId}:CST: Open App`;
+  return app.vault.getConfig("mobilePullAction") === command && app.vault.getConfig("mobileQuickRibbonItem") === ribbon && typeof app.commands?.commands?.[command]?.callback === "function" && !!app.workspace?.leftRibbon?.items?.some((item) => item.id === ribbon && !item.hidden && typeof item.callback === "function");
+}
+async function applyUIPreferences(app, { mobile = false, pluginId = "cst-notes", revision = UI_PREFERENCES_REVISION } = {}) {
+  const result = { updates: false, mobile: false, unsupported: [] };
+  const saved = app.loadLocalStorage?.(STATE_KEY) || {};
+  const next = { ...saved };
+  try {
+    if (saved.updates !== revision) {
+      if (typeof app.plugins?.setAutomaticUpdateCheck !== "function") throw new Error("Automatic update checks");
+      await app.plugins.setAutomaticUpdateCheck(true);
+      if (app.plugins.autoCheckForUpdates !== true) throw new Error("Automatic update checks");
+      next.updates = revision;
+    }
+    result.updates = app.plugins?.autoCheckForUpdates === true;
+  } catch {
+    result.unsupported.push("Automatic update checks");
+  }
+  if (mobile) {
+    try {
+      if (saved.mobile !== revision) {
+        if (typeof app.vault?.setConfig !== "function" || typeof app.vault?.getConfig !== "function") throw new Error("Mobile preferences");
+        const command = `${pluginId}:open-app`, ribbon = `${pluginId}:CST: Open App`;
+        const leftRibbon = app.workspace?.leftRibbon;
+        if (!app.commands?.commands?.[command] || !leftRibbon?.items?.some((item) => item.id === ribbon)) throw new Error("CST Notes shortcuts");
+        if (typeof leftRibbon.onChange !== "function") throw new Error("Ribbon preference persistence");
+        const commands = MOBILE_TOOLBAR_COMMANDS.filter((id2) => app.commands?.commands?.[id2]);
+        const assigned = app.vault.getConfig("mobilePullAction");
+        const keepPull = assigned != null && assigned !== command && assigned !== "command-palette:open";
+        const quick = app.vault.getConfig("mobileQuickRibbonItem");
+        const keepRibbon = quick != null && quick !== ribbon && !String(quick).startsWith(pluginId + ":");
+        const values = {
+          ...!keepPull && { mobilePullAction: command },
+          ...!keepRibbon && { mobileQuickRibbonItem: ribbon },
+          autoFullScreen: true,
+          floatingNavigation: true,
+          slidingSidebar: true,
+          mobileToolbarCommands: commands
+        };
+        for (const [key5, value] of Object.entries(values)) {
+          await app.vault.setConfig(key5, value);
+          if (JSON.stringify(app.vault.getConfig(key5)) !== JSON.stringify(value)) throw new Error(key5);
+        }
+        const items = leftRibbon.items;
+        for (const title of ["CST: New Case", "CST: Open App", "CST: Open Admin"]) {
+          const item = items.find((item2) => item2.id === `${pluginId}:${title}`);
+          if (item) item.hidden = false;
+        }
+        await leftRibbon.onChange(true);
+        app.mobileNavbar?.updateRibbonMenuItem?.();
+        app.mobileToolbar?.update?.();
+        if (!keepPull && !keepRibbon && !mobileNavigationReady(app, pluginId)) throw new Error("CST Notes shortcuts");
+        next.mobile = revision;
+      }
+      result.mobile = mobileNavigationReady(app, pluginId);
+    } catch {
+      result.unsupported.push("Mobile navigation preferences");
+    }
+  }
+  if (typeof app.saveLocalStorage === "function") app.saveLocalStorage(STATE_KEY, next);
+  return result;
+}
+function formatStorageBytes(value) {
+  const bytes2 = Math.max(0, Number(value) || 0), units = ["B", "KB", "MB", "GB"];
+  let n = bytes2, i = 0;
+  while (n >= 1024 && i < units.length - 1) {
+    n /= 1024;
+    i++;
+  }
+  return `${i ? Number(n.toFixed(2)) : Math.round(n)} ${units[i]}`;
+}
+function exitSingleLineOnEnter(event, field = event.target) {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.type === "beforeinput") {
+    if (event.inputType !== "insertLineBreak" && event.inputType !== "insertParagraph" && !(event.inputType === "insertText" && /^\r?\n$/.test(event.data))) return;
+  } else if (event.key !== "Enter" && event.key !== "Return") return;
+  const tag = field?.tagName?.toLowerCase();
+  if (tag !== "textarea" && !(tag === "input" && ["text", "search", "number", "email", "url", "tel", "password"].includes(field.type || "text"))) return;
+  if (field.getAttribute?.("aria-expanded") === "true") return;
+  event.preventDefault();
+  event.stopPropagation?.();
+  if (event.repeat) return;
+  field.blur();
+  return true;
+}
+function bindFieldExit(field, onExit) {
+  if (!field) return;
+  field.setAttribute?.("enterkeyhint", "done");
+  let composing = false, modifiedReturn = false;
+  field.addEventListener?.("compositionstart", () => {
+    composing = true;
+  });
+  field.addEventListener?.("compositionend", () => {
+    composing = false;
+  });
+  field.onkeydown = (event) => {
+    modifiedReturn = (event.key === "Enter" || event.key === "Return") && !!(event.shiftKey || event.altKey || event.ctrlKey || event.metaKey);
+    if (!composing && exitSingleLineOnEnter(event, field)) onExit?.();
+  };
+  field.addEventListener?.("keyup", () => {
+    modifiedReturn = false;
+  });
+  field.addEventListener?.("blur", () => {
+    composing = modifiedReturn = false;
+  });
+  field.addEventListener?.("beforeinput", (event) => {
+    if (modifiedReturn) {
+      modifiedReturn = false;
+      return;
+    }
+    if (!composing && exitSingleLineOnEnter(event, field)) onExit?.();
+  });
+  return field;
+}
 
 // src/transfer-ui.mjs
 init_transfer_core();
@@ -857,13 +1000,13 @@ function installTransferFeatures(plugin, deps) {
     wrap.createSpan({ text: label });
     const field = wrap.createEl("input", { type: "text", attr: { "aria-label": label } });
     field.value = value;
-    return field;
+    return bindFieldExit(field);
   }
   function select(el, label, values, value = "") {
     const wrap = el.createEl("label");
     wrap.createSpan({ text: label });
     const field = wrap.createEl("select", { attr: { "aria-label": label } });
-    for (const [key4, text2] of values) field.createEl("option", { value: key4, text: text2 });
+    for (const [key5, text2] of values) field.createEl("option", { value: key5, text: text2 });
     field.value = value;
     return field;
   }
@@ -896,6 +1039,7 @@ function installTransferFeatures(plugin, deps) {
     detail.createEl("summary", { text: label });
     const area = detail.createEl("textarea", { attr: { "aria-label": label, rows: "12", readonly: "" } });
     area.value = text2;
+    bindFieldExit(area);
   }
   async function shareFile(plan, text2) {
     const name = plan.exportPath.split("/").pop();
@@ -959,7 +1103,7 @@ function installTransferFeatures(plugin, deps) {
     return null;
   }
   function bundlePreview(el, bundle) {
-    el.createEl("p", { text: `${bundle.case.title} · ${bundle.sender.specialty} / ${bundle.sender.surgeon}` });
+    el.createEl("p", { text: `${bundle.case.title} · ${plugin.specialtyLabel?.(bundle.sender.specialty) ?? bundle.sender.specialty} / ${bundle.sender.surgeon}` });
     for (const field of PROFILE_FIELDS) el.createEl("p", { text: `${field}: ${bundle.sender.profile[field] || "(empty)"}` });
     previewText(el, "Case text to share", bundle.case.markdown);
     const created = transferCreatedTemplate(bundle);
@@ -977,16 +1121,17 @@ function installTransferFeatures(plugin, deps) {
   function destinations(el, defaults, changed2 = () => {
   }) {
     const specialties = plugin.getSpecialties();
-    const initial = specialties.includes(defaults.specialty) ? defaults.specialty : "";
-    const specialty = select(el, "Destination specialty", [["", "Create specialty…"], ...specialties.map((s) => [s, s])], initial);
+    const key5 = plugin.specialtyKey?.(defaults.specialty) ?? defaults.specialty;
+    const initial = specialties.includes(key5) ? key5 : "";
+    const specialty = select(el, "Destination specialty", [["", "Create specialty…"], ...specialties.map((s) => [s, plugin.specialtyLabel?.(s) ?? s])], initial);
     const newSpecialty = input(el, "New specialty name", defaults.specialty);
     const surgeonWrap = el.createDiv();
     let surgeon, newSurgeon;
     function surgeons() {
       newSpecialty.hidden = !!specialty.value;
       surgeonWrap.empty();
-      const names = specialty.value ? plugin.getSurgeons(specialty.value) : [];
-      surgeon = select(surgeonWrap, "Destination surgeon", [["", "Create surgeon…"], ...names.map((s) => [s, s])], names.includes(defaults.surgeon) ? defaults.surgeon : "");
+      const names2 = specialty.value ? plugin.getSurgeons(specialty.value) : [];
+      surgeon = select(surgeonWrap, "Destination surgeon", [["", "Create surgeon…"], ...names2.map((s) => [s, s])], names2.includes(defaults.surgeon) ? defaults.surgeon : "");
       newSurgeon = input(surgeonWrap, "New surgeon name", defaults.surgeon);
       newSurgeon.hidden = !!surgeon.value;
       surgeon.onchange = () => {
@@ -1003,7 +1148,7 @@ function installTransferFeatures(plugin, deps) {
     newSpecialty.oninput = changed2;
     const title = input(el, "New case name (never overwrites an existing case)", defaults.title);
     title.oninput = changed2;
-    return () => ({ specialty: specialty.value || newSpecialty.value, surgeon: surgeon.value || newSurgeon.value, title: title.value });
+    return () => ({ existingSpecialty: !!specialty.value, specialty: specialty.value || newSpecialty.value, surgeon: surgeon.value || newSurgeon.value, title: title.value });
   }
   async function applyReviewedImport(plan, view, sourceView, sourceState, afterImport) {
     if (sourceState) plan.sourceState = sourceState;
@@ -1265,7 +1410,7 @@ function installTransferFeatures(plugin, deps) {
     const status = el.createEl("p", { cls: "cst-transfer-status", attr: { role: "status", "aria-live": "polite", "aria-atomic": "true" } });
     const actions = el.createDiv({ cls: "cst-transfer-actions" });
     const controls = [];
-    let busy = false, composing = false, focusManual = false, focusFile = false;
+    let busy = false, focusManual = false, focusFile = false;
     async function review(read, source = "other") {
       if (busy || !view.alive) return;
       busy = true;
@@ -1334,7 +1479,7 @@ function installTransferFeatures(plugin, deps) {
     });
     const manual = alternatives.createDiv({ cls: "cst-transfer-manual-paste" });
     manual.hidden = true;
-    manual.createEl("p", { text: "Paste the complete text created by Copy text only. Press Enter to leave the field, then choose Continue. Shift+Enter adds a line break." });
+    manual.createEl("p", { text: "Paste the complete case text. Return or Done closes the keyboard. Then choose Continue. Shift+Enter adds a line break." });
     const pasted = manual.createEl("textarea", { cls: "cst-transfer-json", attr: { "aria-label": "Paste CST Notes case text", placeholder: "Paste complete CST Notes case text", rows: "6", spellcheck: "false", autocapitalize: "off", autocomplete: "off", maxlength: String(TRANSFER_LIMITS.bytes + 1) } });
     const continueActions = manual.createDiv({ cls: "cst-transfer-actions" });
     const continueButton = button(continueActions, "Continue", () => review(() => ({ raw: pasted.value })));
@@ -1346,12 +1491,11 @@ function installTransferFeatures(plugin, deps) {
         else pasted.focus?.();
       }
     }
-    pasted.oncompositionstart = () => {
-      composing = true;
-    };
-    pasted.oncompositionend = () => {
-      composing = false;
-    };
+    bindFieldExit(pasted, () => {
+      if (busy || !view.alive) return;
+      continueButton.focus?.();
+      continueButton.scrollIntoView?.({ block: "nearest" });
+    });
     pasted.onpaste = (event) => {
       const data = event?.clipboardData;
       const files2 = Array.from(data?.files || []);
@@ -1386,15 +1530,6 @@ function installTransferFeatures(plugin, deps) {
       pasted.value = "";
       status.textContent = "Messages copied only a private file reference. Save the attachment to Files, then choose it here.";
       chooseFile.focus?.();
-    };
-    pasted.onkeydown = (event) => {
-      if (event.key !== "Enter" || event.shiftKey || event.isComposing || composing || event.keyCode === 229) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (!event.repeat && !busy) {
-        pasted.blur?.();
-        continueButton.focus?.();
-      }
     };
     picker.onchange = () => {
       const file = picker.files?.[0];
@@ -1522,13 +1657,13 @@ function installTransferFeatures(plugin, deps) {
           await service.folder("Imported Notes");
         });
         view.close();
-        modal("Import your external notes", (instructions) => {
-          instructions.createEl("p", { text: "1. Open the official Importer listing below. In Restricted Mode, first allow Community plugins in Obsidian Settings. Choose Install, then Enable." });
-          instructions.createEl("p", { text: "2. Export from your previous app using a format supported by Importer. Open the command palette and run the Importer import command. Choose your export and set its output folder to Imported Notes. Check the imported text and attachments." });
-          instructions.createEl("p", { text: "3. Return to External → CST Notes, confirm the upstream import is complete, choose its output folder, and open the sorting queue. For each note, choose or create its specialty and surgeon. In the legacy workspace, place text manually into template sections. When finished sorting a case, choose Save & Next. The legacy workspace automatically retains genuine unmapped source leftovers in Needs Review. Keep the original export until everything is checked." });
-          instructions.createEl("a", { text: "Open Obsidian Importer installation listing", href: "obsidian://show-plugin?id=obsidian-importer" });
-          instructions.createEl("p", { text: "If the link is unavailable on this device: Settings → Community plugins → Browse → search “Importer” by Obsidian. CST Notes never installs or enables a plugin automatically." });
-          if (deps.openImporterSettings) button(instructions, "Open Importer installation screen", () => deps.openImporterSettings());
+        modal("Import your external notes", (instructions2) => {
+          instructions2.createEl("p", { text: "1. Open the official Importer listing below. In Restricted Mode, first allow Community plugins in Obsidian Settings. Choose Install, then Enable." });
+          instructions2.createEl("p", { text: "2. Export from your previous app using a format supported by Importer. Open the command palette and run the Importer import command. Choose your export and set its output folder to Imported Notes. Check the imported text and attachments." });
+          instructions2.createEl("p", { text: "3. Return to External → CST Notes, confirm the upstream import is complete, choose its output folder, and open the sorting queue. For each note, choose or create its specialty and surgeon. In the legacy workspace, place text manually into template sections. When finished sorting a case, choose Save & Next. The legacy workspace automatically retains genuine unmapped source leftovers in Needs Review. Keep the original export until everything is checked." });
+          instructions2.createEl("a", { text: "Open Obsidian Importer installation listing", href: "obsidian://show-plugin?id=obsidian-importer" });
+          instructions2.createEl("p", { text: "If the link is unavailable on this device: Settings → Community plugins → Browse → search “Importer” by Obsidian. CST Notes never installs or enables a plugin automatically." });
+          if (deps.openImporterSettings) button(instructions2, "Open Importer installation screen", () => deps.openImporterSettings());
         });
       });
     }));
@@ -1606,9 +1741,9 @@ function normalizeResourceIdentity(raw, section = "") {
     const found = canonical.filter((token) => needles.has(token.toUpperCase()));
     if (found.length !== 1) return null;
     const needle = found[0].toUpperCase();
-    const words = canonical.filter((token) => token.toUpperCase() !== needle);
-    if (!words.length) return null;
-    const material = words.map((word) => materials.get(key(word)) || word).join(" ");
+    const words2 = canonical.filter((token) => token.toUpperCase() !== needle);
+    if (!words2.length) return null;
+    const material = words2.map((word) => materials.get(key(word)) || word).join(" ");
     const label = size + " " + material + " " + needle;
     return { label, normalized: key(label), kind: "suture", quantity, size, material, needle, key: JSON.stringify(["suture", key(label)]) };
   }
@@ -1630,19 +1765,125 @@ function normalizeResourceIdentity(raw, section = "") {
   return { label: text2, normalized: key(text2), kind, quantity, key: JSON.stringify([kind, key(text2)]) };
 }
 
-// src/resource-collector.mjs
-var sections = /* @__PURE__ */ new Map([
-  ["suture", "Sutures"],
-  ["sutures", "Sutures"],
-  ["mayo", "Mayo"],
-  ["mayo contents", "Mayo"],
-  ["mayo stand", "Mayo"],
-  ["basin", "Basin"],
-  ["basins", "Basin"],
-  ["basin contents", "Basin"],
-  ["dressing", "Dressings"],
-  ["dressings", "Dressings"]
+// src/case-sections.mjs
+var sections = /* @__PURE__ */ new Map();
+var names = /* @__PURE__ */ new Map();
+var resourceHeadings = /* @__PURE__ */ new Map();
+function define(key5, label, aliases = [], resource = null) {
+  sections.set(key5, label);
+  for (const name of [label, ...aliases]) {
+    names.set(name.toLowerCase(), key5);
+    if (resource) resourceHeadings.set(name.toLowerCase(), resource);
+  }
+}
+define("case", "Case");
+define("tips", "Tips");
+define("position", "Position");
+define("navigation", "Navigation", ["Navigation / Robot", "Fluoro / Navigation"]);
+define("camera", "Scope / Camera");
+define("face", "Head / Facial Setup");
+define("microscope", "Scope / Microscope");
+define("vessels", "Vessels / Grafts / Patches");
+define("trays", "Trays");
+define("retractors", "Retractors");
+define("kerrisons", "Kerrisons");
+define("karlins", "Karlins");
+define("drape", "Drape");
+define("vaginal", "Vaginal Setup");
+define("abdominal", "Abdominal Setup", ["Abdominal / Robotic Setup"]);
+define("mayo", "Mayo", ["Mayo Contents", "Mayo Stand"], "Mayo");
+define("basin", "Basin", ["Basins", "Basin Contents"], "Basin");
+define("irrigation", "Irrigation", [], "Basin");
+define("table", "Back Table");
+define("catheters", "Drains / Catheters");
+define("packing", "Packing / Drains");
+define("tissue", "Tissue", ["Specimens / Tissue"]);
+define("drains", "Drains");
+define("sutures", "Sutures", ["Suture"], "Sutures");
+define("dressings", "Dressings", ["Dressing"], "Dressings");
+var spine = ["navigation", "retractors", "kerrisons", "karlins"];
+var layouts = {
+  _Default: [],
+  General: [],
+  Ortho: ["navigation"],
+  Urology: ["camera", "irrigation", "catheters"],
+  GYN: ["vaginal", "abdominal", "catheters"],
+  ENT: ["face", "microscope", "packing"],
+  Vascular: ["vessels", "drains"],
+  Plastics: ["tissue", "drains"],
+  "Spine/Cervical": spine,
+  "Spine/Lumbar": spine,
+  "Spine/Thoracic": spine
+};
+var base = /* @__PURE__ */ new Set(["case", "tips", "position", "trays", "drape", "mayo", "basin", "table", "sutures", "dressings"]);
+function sectionBody(name, prompts = {}) {
+  const key5 = name === "GU" ? "Urology" : name;
+  const extras = Object.hasOwn(layouts, key5) ? layouts[key5] : [];
+  return [...sections].filter(([id2]) => base.has(id2) || extras.includes(id2)).map(([id2, label]) => "## " + label + (prompts[id2] ? "\n\n*" + prompts[id2] + "*" : "")).join("\n\n") + "\n";
+}
+function stockTemplates(urologyKey = "Urology") {
+  return Object.fromEntries(Object.keys(layouts).map((name) => [(name === "Urology" ? urologyKey : name) + ".md", sectionBody(name)]));
+}
+function sectionLabel(label) {
+  const value = label.trim().replace(/[ \t]+#+$/, "").trim();
+  return sections.get(names.get(value.toLowerCase())) || value;
+}
+var retired = /* @__PURE__ */ new Set([
+  "mayo flow",
+  "implants",
+  "robot",
+  "specimens",
+  "notes",
+  "power",
+  "equipment",
+  "fluoro",
+  "pa",
+  "vascular setup"
 ]);
+function importRanges(text2, offset) {
+  const result = [];
+  const tokens = /^ {0,3}(`{3,}|~{3,}|#{1,6}[ \t]+)(.*)$|<!--|-->/gm;
+  tokens.lastIndex = offset;
+  let token, fence = "", comment = false, current;
+  while (token = tokens.exec(text2)) {
+    const [, marker, raw] = token;
+    if (fence) {
+      if (marker?.startsWith(fence) && !raw.trim()) fence = "";
+      continue;
+    }
+    if (comment) {
+      if (token[0].includes("-->")) comment = false;
+      continue;
+    }
+    if (!marker) {
+      comment = token[0] === "<!--";
+      continue;
+    }
+    if (!marker.startsWith("#")) {
+      fence = marker;
+      continue;
+    }
+    const depth = marker.trim().length;
+    const label = sectionLabel(raw), key5 = label.toLowerCase();
+    const known = names.has(key5);
+    if (current && depth > current.depth && !known && !retired.has(key5)) continue;
+    if (current) current.end = token.index;
+    current = null;
+    if (depth === 1 || !key5 || depth > 4) continue;
+    current = { label, key: key5, depth, known, start: tokens.lastIndex, end: text2.length };
+    result.push(current);
+  }
+  return result;
+}
+function importChoices(text2, ranges) {
+  const choices = /* @__PURE__ */ new Map();
+  for (const { label, key: key5, known, start, end } of ranges) {
+    if (known || text2.slice(start, end).trim()) choices.set(key5, label);
+  }
+  return [...choices.values()];
+}
+
+// src/resource-collector.mjs
 function stripResourceMarkers(text2) {
   return String(text2).replace(/<!--[\s\S]*?(?:-->|$)/g, (comment) => /^<!-- cst-resource-grabbed:v1:[a-f0-9]{64} -->$/.test(comment) ? "" : comment);
 }
@@ -1664,12 +1905,12 @@ function extractResourceCandidates(text2, aliases = []) {
       continue;
     }
     if (fence) continue;
-    const heading = raw.match(/^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
-    if (heading) {
-      const depth = heading[1].length;
+    const heading2 = raw.match(/^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
+    if (heading2) {
+      const depth = heading2[1].length;
       while (stack.length && stack.at(-1).depth >= depth) stack.pop();
-      const name = resourcePhraseKey(heading[2].replace(/:$/, ""));
-      stack.push({ depth, name, section: sections.get(name) });
+      const name = resourcePhraseKey(heading2[2].replace(/:$/, ""));
+      stack.push({ depth, name, section: resourceHeadings.get(name) });
       continue;
     }
     if (stack.some((h) => /^(needs[ -]review|unmapped|legacy(?: preserved)?(?: notes?| sections?)?|internal)$/.test(h.name))) continue;
@@ -1693,7 +1934,7 @@ function extractResourceCandidates(text2, aliases = []) {
 }
 var catalogKinds = /* @__PURE__ */ new Set(["resource", "clamp", "scissors", "forceps", "retractor", "needle-holder", "suture", "dressing", "fluid"]);
 function validateResourceCatalogEntry(entry) {
-  const sectionNames2 = new Set(sections.values());
+  const sectionNames2 = new Set(resourceHeadings.values());
   const identity = typeof entry?.label === "string" && sectionNames2.has(entry.section) ? normalizeResourceIdentity(entry.label, entry.section) : null;
   if (!identity || !catalogKinds.has(entry.kind) || entry.normalized !== identity.normalized || entry.key !== JSON.stringify([entry.kind, identity.normalized]) || identity.kind === "suture" !== (entry.kind === "suture")) {
     throw new Error("Invalid resource catalog identity.");
@@ -1857,11 +2098,11 @@ function decodeResourceIndex(text2) {
   state.aliases = state.aliases.map(validateResourceAlias);
   const seen = /* @__PURE__ */ new Set();
   for (const alias of state.aliases) {
-    const key4 = JSON.stringify([alias.section, alias.identityKey || resourcePhraseKey(alias.raw)]);
-    if (seen.has(key4)) throw new Error("Conflicting resource aliases.");
-    seen.add(key4);
+    const key5 = JSON.stringify([alias.section, alias.identityKey || resourcePhraseKey(alias.raw)]);
+    if (seen.has(key5)) throw new Error("Conflicting resource aliases.");
+    seen.add(key5);
   }
-  if (state.hidden.some((key4) => typeof key4 !== "string")) throw new Error("Invalid hidden resources.");
+  if (state.hidden.some((key5) => typeof key5 !== "string")) throw new Error("Invalid hidden resources.");
   for (const entry of state.catalog) {
     if (!entry || typeof entry.key !== "string" || typeof entry.label !== "string" || typeof entry.normalized !== "string" || !kinds.includes(entry.kind) || !Array.isArray(entry.sources) || entry.sources.some((s) => typeof s.noteId !== "string" || typeof s.path !== "string" || !sectionNames.includes(s.section) || typeof s.raw !== "string")) throw new Error("Invalid resource provenance.");
   }
@@ -1898,8 +2139,8 @@ function resourceReviewPaths(plugin, text2) {
 function resourceCaseIdentity(plugin, parseFrontmatterObject2, file, text2, reviewPaths) {
   const context = plugin.caseContext(file);
   if (!context || !plugin.isCasePath(file.path) || reviewPaths.has(file.path)) return null;
-  const relative = file.path.slice(plugin.contentRoot.length + 1).split("/");
-  if (relative.length !== 3 || relative.some((part) => /^(?:needs[ _-]review|internal|_.*)(?:\.md)?$/i.test(part))) return null;
+  const relative2 = file.path.slice(plugin.contentRoot.length + 1).split("/");
+  if (relative2.length !== 3 || relative2.some((part) => /^(?:needs[ _-]review|internal|_.*)(?:\.md)?$/i.test(part))) return null;
   const fm = parseFrontmatterObject2(text2);
   if (fm.cst_type && fm.cst_type !== "case" || String(fm.cst_example).toLowerCase() === "true" || String(fm.cst_id || "").startsWith("cst-example-") || String(fm.cst_internal).toLowerCase() === "true" || [fm.cst_status, fm.migration_status, fm.status].some((value) => /needs[ _-]review/i.test(String(value || ""))) || fm.cst_id && (typeof fm.cst_id !== "string" || fm.cst_id.length > 200)) return null;
   return { id: fm.cst_id ? "id:" + fm.cst_id : "path:" + file.path, context };
@@ -2031,11 +2272,11 @@ function createResourceRuntime(plugin, deps) {
     if (!(vault.getAbstractFileByPath(path) instanceof deps.TFolder)) throw conflict();
   }
   async function backup(path, text2) {
-    const base = roots().backups;
-    await ensureFolder(base);
+    const base2 = roots().backups;
+    await ensureFolder(base2);
     const token = deps.id("resource");
     if (!/^[A-Za-z0-9_-]{1,100}$/.test(token)) throw new Error("Invalid resource backup identity.");
-    const folder = safePath(base + "/" + token);
+    const folder = safePath(base2 + "/" + token);
     if (vault.getAbstractFileByPath(folder)) throw conflict();
     await ensureFolder(folder);
     active();
@@ -2072,8 +2313,8 @@ function createResourceRuntime(plugin, deps) {
       const current = merged.catalog.get(entry.key);
       if (!current) merged.catalog.set(entry.key, { ...entry, sources: new Map(entry.sources.map((s) => [JSON.stringify([s.noteId, s.section]), s])) });
       else for (const source of entry.sources) {
-        const key4 = JSON.stringify([source.noteId, source.section]);
-        if (!current.sources.has(key4)) current.sources.set(key4, source);
+        const key5 = JSON.stringify([source.noteId, source.section]);
+        if (!current.sources.has(key5)) current.sources.set(key5, source);
       }
     }
     runtime.state = state;
@@ -2126,7 +2367,7 @@ function createResourceRuntime(plugin, deps) {
       scan();
     }
   }
-  async function persist() {
+  async function persist(checkEdit) {
     active();
     const path = roots().index, expectedFile = runtime.indexFile, expectedText = runtime.indexText;
     const snapshot = () => ({ ...runtime.state, ...runtime.collector.snapshot(), revision: runtime.state.revision + 1 });
@@ -2142,6 +2383,7 @@ function createResourceRuntime(plugin, deps) {
     if (expectedFile) {
       fileAt(expectedFile, path);
       if (await vault.read(expectedFile) !== expectedText) throw conflict();
+      checkEdit?.();
       await backup(path, expectedText);
       fileAt(expectedFile, path);
       if (typeof vault.process !== "function") throw new Error("Atomic vault updates are required for resource collection.");
@@ -2150,6 +2392,7 @@ function createResourceRuntime(plugin, deps) {
         await vault.process(expectedFile, (current) => {
           fileAt(expectedFile, path);
           if (current !== expectedText) throw conflict();
+          checkEdit?.();
           nextState = snapshot();
           next = encodeResourceIndex(nextState);
           return next;
@@ -2160,6 +2403,7 @@ function createResourceRuntime(plugin, deps) {
     } else {
       if (vault.getAbstractFileByPath(path)) throw conflict();
       active();
+      checkEdit?.();
       nextState = snapshot();
       next = encodeResourceIndex(nextState);
       indexWriting = true;
@@ -2480,13 +2724,20 @@ function createResourceRuntime(plugin, deps) {
     previews.add(preview);
     return preview;
   };
+  class DeveloperModeDisabled extends Error {
+  }
+  function requireDeveloperMode() {
+    if (plugin.adminWorkspace?.developerMode === false) throw new DeveloperModeDisabled("Developer mode is off. Resource change cancelled.");
+  }
   runtime.applyChange = (preview) => serial(async () => {
     active();
     if (!preview || !previews.has(preview) || preview.epoch !== runtime.epoch || preview.rootKey !== runtime.rootKey || preview.path !== roots().index || preview.file !== runtime.indexFile || preview.text !== runtime.indexText) throw conflict();
     previews.delete(preview);
+    requireDeveloperMode();
     if (preview.file) {
       fileAt(preview.file, preview.path);
       if (await vault.read(preview.file) !== preview.text) throw conflict();
+      requireDeveloperMode();
     } else if (vault.getAbstractFileByPath(preview.path)) throw conflict();
     const change = JSON.parse(preview.change), before = runtime.state;
     const next = { ...before, aliases: [...before.aliases], hidden: [...before.hidden] };
@@ -2497,15 +2748,17 @@ function createResourceRuntime(plugin, deps) {
       next.aliases.sort((a, b) => a.section.localeCompare(b.section) || resourcePhraseKey(a.raw).localeCompare(resourcePhraseKey(b.raw)));
       invalidateAll();
     } else {
-      next.hidden = next.hidden.filter((key4) => key4 !== change.key);
+      next.hidden = next.hidden.filter((key5) => key5 !== change.key);
       if (change.hidden) next.hidden.push(change.key);
     }
     runtime.state = next;
     try {
-      await persist();
+      await persist(requireDeveloperMode);
     } catch (error) {
       runtime.state = before;
-      fail2(error);
+      if (error instanceof DeveloperModeDisabled) {
+        if (change.type !== "visibility") scan();
+      } else fail2(error);
       throw error;
     }
     if (change.type !== "visibility") {
@@ -2522,11 +2775,17 @@ function createResourceRuntime(plugin, deps) {
         onOpen() {
           const el = this.contentEl;
           el.createEl("h2", { text: "Preview resource library change" });
-          el.createEl("pre", { text: JSON.stringify(change, null, 2) });
-          el.createEl("p", { text: "This changes the local terminology library or its visibility. Case wording is preserved. Existing library data is backed up. Alias changes recheck current case evidence; they do not establish clinical correctness." });
+          const alias = change.alias;
+          const summary = alias ? (change.type === "remove-alias" ? "Remove alias" : "Save alias") + "\n" + alias.raw + " → " + alias.suggestion.label + "\n" + alias.section + " · " + alias.kind : (change.hidden ? "Hide " : "Restore ") + (runtime.collector.catalog.get(change.key)?.label || change.key);
+          el.createDiv({ cls: "cst-preview", text: summary });
+          const details = el.createEl("details");
+          details.createEl("summary", { text: "Change details" });
+          details.createEl("pre", { cls: "cst-preview", text: JSON.stringify(change, null, 2) });
+          el.createEl("p", { text: "CST Notes backs up the local library and keeps case wording unchanged. Alias changes recheck current notes without establishing clinical correctness." });
           el.createEl("p", { text: "Sync changes to the library while this preview is open cancel the save." });
-          el.createEl("button", { text: "Cancel" }).onclick = () => this.close();
-          el.createEl("button", { text: "Confirm change" }).onclick = () => {
+          const actions = el.createDiv({ cls: "cst-actions" });
+          actions.createEl("button", { text: "Cancel" }).onclick = () => this.close();
+          actions.createEl("button", { text: "Confirm change", cls: "mod-cta" }).onclick = () => {
             this.accepted = true;
             this.close();
           };
@@ -2539,93 +2798,116 @@ function createResourceRuntime(plugin, deps) {
       new Confirmation(plugin.app).open();
     });
   }
-  runtime.render = (el) => {
+  runtime.render = (host) => {
+    host.empty();
+    renderLibrary(host.createDiv({ cls: "cst-resource-library" }));
+  };
+  function renderLibrary(el) {
     el.empty();
     const status = runtime.status();
     el.createEl("h2", { text: "Resource library" });
-    el.createEl("p", { text: "AI disconnected. Local semantics only. No provider, model, credentials or uploads are configured." });
-    el.createEl("p", { text: "Resources are learned from Mayo, Basin, Sutures and Dressings in current case notes. Examples, internal notes, Needs Review sections and cases awaiting migration review are excluded. Verified means two distinct current parent notes, not clinical validation." });
+    el.createEl("p", { text: "AI disconnected. Terminology stays local. “Verified” means two distinct current notes support a term. It does not indicate clinical validation." });
+    const info = el.createEl("details");
+    info.createEl("summary", { text: "How collection works" });
+    info.createEl("p", { text: "Resources come from Mayo, Basin, Sutures and Dressings in current case notes. Collection excludes examples, internal notes, Needs Review sections and cases awaiting migration review. No provider, model, credentials or uploads are configured." });
     el.createEl("p", { text: status.error || (status.paused ? "Collection paused: " + status.pauseReasons.join(", ") : status.running ? (status.busy ? "Collecting" : "Ready") + " · " + status.pending + " queued · " + status.aliases + " aliases · " + status.ambiguousIdentities + " duplicate identities excluded · " + status.reviewExcluded + " awaiting migration review" : "Collection stopped") });
     const actions = el.createDiv({ cls: "cst-actions" });
     const refresh = actions.createEl("button", { text: "Refresh status" });
-    refresh.onclick = () => runtime.render(el);
+    refresh.onclick = () => renderLibrary(el);
     const resume = actions.createEl("button", { text: "Resume / rescan cases" });
     resume.disabled = status.paused;
-    const message = el.createEl("p", { text: "" });
+    const rescan = el.createDiv();
+    const message = el.createDiv({ cls: "cst-warning", attr: { "aria-live": "assertive" } });
     const perform = async (fn) => {
+      message.textContent = "";
       try {
-        await fn();
-        runtime.render(el);
+        if (await fn() !== false) renderLibrary(el);
       } catch (error) {
         message.textContent = error.message || "Resource change could not be saved.";
       }
     };
+    const review = (change) => perform(async () => {
+      const preview = runtime.previewChange(change);
+      if (!await confirm(preview)) return false;
+      requireDeveloperMode();
+      return runtime.applyChange(preview);
+    });
     resume.onclick = () => {
-      const preview = el.createDiv();
+      if (resume.disabled) return;
+      resume.disabled = true;
+      const preview = rescan.createDiv({ cls: "cst-preview" });
       preview.createEl("p", { text: "Rescan reads eligible case notes and updates the Backend resource library." });
-      preview.createEl("button", { text: "Cancel" }).onclick = () => preview.remove();
-      preview.createEl("button", { text: "Confirm rescan" }).onclick = () => perform(() => runtime.start());
+      const choices = preview.createDiv({ cls: "cst-actions" });
+      const cancel = choices.createEl("button", { text: "Cancel" });
+      const approve = choices.createEl("button", { text: "Confirm rescan", cls: "mod-cta" });
+      cancel.onclick = () => {
+        if (cancel.disabled) return;
+        approve.disabled = true;
+        rescan.empty();
+        resume.disabled = false;
+        resume.focus();
+      };
+      approve.onclick = async () => {
+        if (approve.disabled) return;
+        approve.disabled = cancel.disabled = true;
+        await perform(() => runtime.start());
+        rescan.empty();
+        resume.disabled = false;
+      };
+      cancel.focus();
     };
     el.createEl("h3", { text: "Local semantics" });
-    const form = el.createDiv();
-    function input(label, value = "") {
-      const wrapper = form.createEl("label", { text: label + " " });
-      const field = wrapper.createEl("input", { type: "text", value });
+    const form = el.createDiv({ cls: "cst-resource-form" });
+    function labeledField(label, options) {
+      const wrapper = form.createEl("label", { text: label });
+      const field = options ? wrapper.createEl("select") : wrapper.createEl("input", { type: "text" });
+      if (!options) bindFieldExit(field);
       field.setAttribute("aria-label", label);
+      for (const name of options || []) field.createEl("option", { text: name, value: name });
       return field;
     }
-    const raw = input("Alias / resource phrase");
-    const canonical = input("Canonical name");
-    const section = form.createEl("select");
-    section.setAttribute("aria-label", "Source section");
-    for (const name of sectionNames) section.createEl("option", { text: name, value: name });
-    const kind = form.createEl("select");
-    kind.setAttribute("aria-label", "Semantic kind");
-    for (const name of kinds) kind.createEl("option", { text: name, value: name });
-    const save = form.createEl("button", { text: "Preview alias" });
-    save.onclick = () => perform(async () => {
-      const preview = runtime.previewChange({ type: "alias", alias: {
-        raw: raw.value,
-        section: section.value,
-        kind: kind.value,
-        approved: true,
-        suggestion: { label: canonical.value }
-      } });
-      if (await confirm(preview)) await runtime.applyChange(preview);
-    });
+    const raw = labeledField("Alias / resource phrase");
+    const canonical = labeledField("Canonical name");
+    const section = labeledField("Source section", sectionNames);
+    const kind = labeledField("Semantic kind", kinds);
+    const save = el.createDiv({ cls: "cst-actions" }).createEl("button", { text: "Preview alias", cls: "mod-cta" });
+    save.onclick = () => review({ type: "alias", alias: {
+      raw: raw.value,
+      section: section.value,
+      kind: kind.value,
+      approved: true,
+      suggestion: { label: canonical.value }
+    } });
     for (const alias of runtime.state.aliases) {
-      const row = el.createDiv();
-      row.createEl("span", { text: alias.raw + " → " + alias.suggestion.label + " · " + alias.kind + " · " + alias.section + " " });
-      row.createEl("button", { text: "Edit" }).onclick = () => {
+      const row = el.createDiv({ cls: "cst-resource-row" });
+      row.createEl("span", { text: alias.raw + " → " + alias.suggestion.label + " · " + alias.kind + " · " + alias.section });
+      const tools = row.createDiv({ cls: "cst-actions" });
+      tools.createEl("button", { text: "Edit" }).onclick = () => {
         raw.value = alias.raw;
         canonical.value = alias.suggestion.label;
         section.value = alias.section;
         kind.value = alias.kind;
         raw.focus();
       };
-      row.createEl("button", { text: "Preview removal" }).onclick = () => perform(async () => {
-        const preview = runtime.previewChange({ type: "remove-alias", raw: alias.raw, section: alias.section });
-        if (await confirm(preview)) await runtime.applyChange(preview);
-      });
+      tools.createEl("button", { text: "Preview removal" }).onclick = () => review({ type: "remove-alias", raw: alias.raw, section: alias.section });
     }
     el.createEl("h3", { text: "Collected candidates" });
-    const search = el.createEl("input", { type: "search", placeholder: "Filter resources" });
+    const search = el.createEl("input", { type: "search", cls: "cst-resource-search", placeholder: "Filter resources" });
+    bindFieldExit(search);
     search.setAttribute("aria-label", "Filter resources");
     const results = el.createDiv();
     const draw = () => {
       results.empty();
       const entries = status.resources.filter((entry) => resourcePhraseKey(entry.label).includes(resourcePhraseKey(search.value || "")));
-      results.createEl("p", { text: entries.length + " candidates · showing up to 100; filter to narrow the list" });
+      results.createEl("p", { text: entries.length + (entries.length === 1 ? " candidate" : " candidates") + (entries.length > 100 ? " · Showing the first 100. Filter to narrow the list." : ""), cls: "cst-muted" });
       for (const entry of entries.slice(0, 100)) {
-        const row = results.createEl("details");
+        const row = results.createEl("details", { cls: "cst-resource-row" });
         row.createEl("summary", { text: entry.label + " · " + entry.kind + " · " + entry.status + " (" + entry.noteCount + " current notes)" + (entry.hidden ? " · hidden" : "") });
         row.createEl("p", { text: "Historical parent notes: " + entry.historicalNoteCount });
         for (const source of entry.sources) row.createEl("p", { text: source.path + " · " + source.section + " · " + (source.current ? "current" : "historical") + " · " + source.raw });
-        row.createEl("button", { text: entry.hidden ? "Preview restore" : "Preview hide" }).onclick = () => perform(async () => {
-          const preview = runtime.previewChange({ type: "visibility", key: entry.key, hidden: !entry.hidden });
-          if (await confirm(preview)) await runtime.applyChange(preview);
-        });
-        row.createEl("button", { text: "Groom terminology" }).onclick = () => {
+        const tools = row.createDiv({ cls: "cst-actions" });
+        tools.createEl("button", { text: entry.hidden ? "Preview restore" : "Preview hide" }).onclick = () => review({ type: "visibility", key: entry.key, hidden: !entry.hidden });
+        tools.createEl("button", { text: "Groom terminology" }).onclick = () => {
           raw.value = entry.raw;
           canonical.value = entry.label;
           section.value = entry.section;
@@ -2636,7 +2918,7 @@ function createResourceRuntime(plugin, deps) {
     };
     search.oninput = draw;
     draw();
-  };
+  }
   return runtime;
 }
 function installResourceFeatures(plugin, deps) {
@@ -2656,123 +2938,26 @@ function installResourceFeatures(plugin, deps) {
   return runtime;
 }
 
-// src/ui-preferences.mjs
-var UI_PREFERENCES_REVISION = 1;
-var MOBILE_TOOLBAR_COMMANDS = Object.freeze([
-  "editor:undo",
-  "editor:redo",
-  "editor:attach-file",
-  "editor:set-heading",
-  "editor:toggle-bold",
-  "editor:toggle-italics",
-  "editor:toggle-strikethrough",
-  "editor:toggle-highlight",
-  "editor:toggle-bullet-list",
-  "editor:toggle-numbered-list",
-  "editor:indent-list",
-  "editor:unindent-list",
-  "editor:configure-toolbar"
-]);
-var STATE_KEY = "cst-notes-ui-preferences";
-function mobileNavigationReady(app, pluginId = "cst-notes") {
-  if (typeof app.vault?.getConfig !== "function") return false;
-  const command = `${pluginId}:open-app`, ribbon = `${pluginId}:CST: Open App`;
-  return app.vault.getConfig("mobilePullAction") === command && app.vault.getConfig("mobileQuickRibbonItem") === ribbon && typeof app.commands?.commands?.[command]?.callback === "function" && !!app.workspace?.leftRibbon?.items?.some((item) => item.id === ribbon && !item.hidden && typeof item.callback === "function");
-}
-async function applyUIPreferences(app, { mobile = false, pluginId = "cst-notes", revision = UI_PREFERENCES_REVISION } = {}) {
-  const result = { updates: false, mobile: false, unsupported: [] };
-  const saved = app.loadLocalStorage?.(STATE_KEY) || {};
-  const next = { ...saved };
-  try {
-    if (saved.updates !== revision) {
-      if (typeof app.plugins?.setAutomaticUpdateCheck !== "function") throw new Error("Automatic update checks");
-      await app.plugins.setAutomaticUpdateCheck(true);
-      if (app.plugins.autoCheckForUpdates !== true) throw new Error("Automatic update checks");
-      next.updates = revision;
-    }
-    result.updates = app.plugins?.autoCheckForUpdates === true;
-  } catch {
-    result.unsupported.push("Automatic update checks");
-  }
-  if (mobile) {
-    try {
-      if (saved.mobile !== revision) {
-        if (typeof app.vault?.setConfig !== "function" || typeof app.vault?.getConfig !== "function") throw new Error("Mobile preferences");
-        const command = `${pluginId}:open-app`, ribbon = `${pluginId}:CST: Open App`;
-        const leftRibbon = app.workspace?.leftRibbon;
-        if (!app.commands?.commands?.[command] || !leftRibbon?.items?.some((item) => item.id === ribbon)) throw new Error("CST Notes shortcuts");
-        if (typeof leftRibbon.onChange !== "function") throw new Error("Ribbon preference persistence");
-        const commands = MOBILE_TOOLBAR_COMMANDS.filter((id2) => app.commands?.commands?.[id2]);
-        const values = {
-          mobilePullAction: command,
-          mobileQuickRibbonItem: ribbon,
-          autoFullScreen: true,
-          floatingNavigation: true,
-          slidingSidebar: true,
-          mobileToolbarCommands: commands
-        };
-        for (const [key4, value] of Object.entries(values)) {
-          await app.vault.setConfig(key4, value);
-          if (JSON.stringify(app.vault.getConfig(key4)) !== JSON.stringify(value)) throw new Error(key4);
-        }
-        const items = leftRibbon.items;
-        for (const title of ["CST: New Case", "CST: Open App", "CST: Open Admin"]) {
-          const item = items.find((item2) => item2.id === `${pluginId}:${title}`);
-          if (item) item.hidden = false;
-        }
-        await leftRibbon.onChange(true);
-        app.mobileNavbar?.updateRibbonMenuItem?.();
-        app.mobileToolbar?.update?.();
-        if (!mobileNavigationReady(app, pluginId)) throw new Error("CST Notes shortcuts");
-        next.mobile = revision;
-      }
-      result.mobile = mobileNavigationReady(app, pluginId);
-    } catch {
-      result.unsupported.push("Mobile navigation preferences");
-    }
-  }
-  if (typeof app.saveLocalStorage === "function") app.saveLocalStorage(STATE_KEY, next);
-  return result;
-}
-function formatStorageBytes(value) {
-  const bytes2 = Math.max(0, Number(value) || 0), units = ["B", "KB", "MB", "GB"];
-  let n = bytes2, i = 0;
-  while (n >= 1024 && i < units.length - 1) {
-    n /= 1024;
-    i++;
-  }
-  return `${i ? Number(n.toFixed(2)) : Math.round(n)} ${units[i]}`;
-}
-function exitSingleLineOnEnter(event) {
-  if (event.key !== "Enter" || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
-  const input = event.target;
-  if (String(input?.tagName || "").toLowerCase() !== "input" || !["text", "search", "number", "email", "url", "tel", "password"].includes(input.type || "text")) return;
-  if (input.getAttribute?.("aria-expanded") === "true") return;
-  event.preventDefault();
-  input.blur();
-  return true;
-}
-
 // src/surgeon-archive.mjs
 function surgeonArchiveMapping(data, { content, backend, manifestPath, validatePath, allowPrepared = false }) {
   const fail2 = () => {
     throw new Error("Invalid or incomplete surgeon archive mapping.");
   };
-  const clean = (value) => {
+  const clean2 = (value) => {
     if (typeof value !== "string") fail2();
     validatePath(value);
     return value;
   };
   if (data?.version !== 1 || data.type !== "cst-surgeon-archive" || !(data.state === "archived" || allowPrepared && data.state === "prepared") || data.content_root !== content || data.backend_root !== backend || !Array.isArray(data.entries)) fail2();
-  const target = clean(data.original_path), source = clean(data.archive_path);
+  const target = clean2(data.original_path), source = clean2(data.archive_path);
   const parts = target.startsWith(content + "/") ? target.slice(content.length + 1).split("/") : [];
   if (parts.length !== 2 || source !== manifestPath.slice(0, manifestPath.lastIndexOf("/")) + "/Content" || data.surgeon_record?.specialty !== parts[0] || data.surgeon_record?.surgeon !== parts[1] || typeof data.surgeon_record?.cst_id !== "string" || !data.surgeon_record.cst_id) fail2();
   const seen = /* @__PURE__ */ new Set();
   const entries = data.entries.map((item) => {
-    const original = clean(item.original_path);
+    const original = clean2(item.original_path);
     if (original !== target && !original.startsWith(target + "/") || !["folder", "file"].includes(item.kind) || seen.has(original.toLowerCase())) fail2();
     seen.add(original.toLowerCase());
-    return { original, source: clean(source + original.slice(target.length)), kind: item.kind };
+    return { original, source: clean2(source + original.slice(target.length)), kind: item.kind };
   });
   if (!entries.some((item) => item.original === target && item.kind === "folder")) fail2();
   return { source, target, entries, specialty: parts[0], surgeon: parts[1] };
@@ -2787,7 +2972,10 @@ var ADMIN_DEVELOPER_PAGES = Object.freeze([
   "migrations",
   "diagnostics",
   "reset",
-  "resources"
+  "resources",
+  "navigation",
+  "metrics",
+  "activity"
 ]);
 var ADMIN_DEVELOPER_RENDERERS = Object.freeze({
   renderSystem: "system",
@@ -2795,9 +2983,15 @@ var ADMIN_DEVELOPER_RENDERERS = Object.freeze({
   renderGraphAdmin: "graph",
   renderRepairAdmin: "repair",
   renderMigrations: "migrations",
-  renderResourceAdmin: "resources"
+  renderResourceAdmin: "resources",
+  renderInterfaceStatus: "navigation",
+  renderMetricsWorkspace: "metrics",
+  renderActivity: "activity",
+  renderHealth: "diagnostics",
+  renderResetWorkspace: "reset"
 });
 var ADMIN_DEVELOPER_COMMANDS = Object.freeze([
+  "database-health",
   "repair-backend",
   "rebuild-graph",
   "migrate-v011-header",
@@ -2878,7 +3072,7 @@ function installAdminWorkspace(plugin, deps) {
   if (plugin.adminWorkspace) return plugin.adminWorkspace;
   const { TFile: TFile2, TFolder: TFolder2, Modal: Modal2, parseFrontmatterObject: parseFrontmatterObject2 } = deps;
   const vault = plugin.app.vault;
-  const plans = /* @__PURE__ */ new WeakSet(), guardedViews = /* @__PURE__ */ new Map();
+  const plans = /* @__PURE__ */ new WeakSet(), guardedViews = /* @__PURE__ */ new Map(), modeViews = /* @__PURE__ */ new Map();
   let busy = false, phase = "idle", initialization = null, modeSaving = false;
   let resetNeedsReview = plugin.settings.resetNeedsReview === true;
   const needsResetReview = () => resetNeedsReview || plugin.settings.resetNeedsReview === true;
@@ -2967,13 +3161,13 @@ function installAdminWorkspace(plugin, deps) {
     modeSaving = true;
     try {
       await plugin.saveSettings();
-      refreshMode();
     } catch (error) {
       if (plugin.settings === settings && settings.developerMode === (value === true)) settings.developerMode = previous;
       throw error;
     } finally {
       modeSaving = false;
     }
+    refreshMode();
   }
   async function exclusive(action, operation = "mutation") {
     if (busy) throw new Error("Another admin operation is running.");
@@ -3029,7 +3223,7 @@ function installAdminWorkspace(plugin, deps) {
     const content = await inventory(target);
     const registry = await capture(get(plugin.surgeonRegistryPath()));
     const parsed = plugin.parseSurgeonRegistryText(registry.content);
-    const key4 = plugin.surgeonKey(specialty, surgeon), record = parsed.registry?.surgeons?.[key4];
+    const key5 = plugin.surgeonKey(specialty, surgeon), record = parsed.registry?.surgeons?.[key5];
     if (parsed.invalid || !record?.cst_id) throw new Error("The surgeon registry is incomplete. Wait for Sync before retrying.");
     const recordJSON = JSON.stringify(plugin.adminRegistryRecord(record, specialty, surgeon));
     const cases = content.filter((e) => isFile(e.object) && caseParts(e.path));
@@ -3076,7 +3270,7 @@ function installAdminWorkspace(plugin, deps) {
       target,
       specialty,
       surgeon,
-      key: key4,
+      key: key5,
       recordJSON,
       registry: Object.freeze(registry),
       registryJSON: JSON.stringify(parsed.registry),
@@ -3223,7 +3417,7 @@ function installAdminWorkspace(plugin, deps) {
           return;
         }
         const select = el.createEl("select", { attr: { "aria-label": "Surgeon to delete" } });
-        choices.forEach((c, i) => select.createEl("option", { value: String(i), text: c.specialty + " — " + c.surgeon }));
+        choices.forEach((c, i) => select.createEl("option", { value: String(i), text: (plugin.specialtyLabel?.(c.specialty) ?? c.specialty) + " — " + c.surgeon }));
         select.value = "0";
         button(el, "Preview deletion", async () => {
           const c = choices[Number(select.value)];
@@ -3264,9 +3458,9 @@ function installAdminWorkspace(plugin, deps) {
           if (data.version !== 1 || !Array.isArray(data.files)) throw new Error("Unsupported snapshot version.");
           const seen = /* @__PURE__ */ new Set(), staged = [];
           for (const item of data.files) {
-            const relative = path(item.backup_file), target = path(item.original_path);
-            if (!relative.startsWith("Files/") || ![r.content, r.backend].some((root) => target !== root && within(target, root)) || within(target, backup)) throw new Error("Snapshot entry is outside supported CST scope.");
-            const source = path(parent(file.path) + "/" + relative);
+            const relative2 = path(item.backup_file), target = path(item.original_path);
+            if (!relative2.startsWith("Files/") || ![r.content, r.backend].some((root) => target !== root && within(target, root)) || within(target, backup)) throw new Error("Snapshot entry is outside supported CST scope.");
+            const source = path(parent(file.path) + "/" + relative2);
             if (seen.has(target.toLowerCase()) || !isFile(get(source))) throw new Error("Duplicate destination or missing snapshot file.");
             seen.add(target.toLowerCase());
             staged.push({
@@ -3369,12 +3563,12 @@ function installAdminWorkspace(plugin, deps) {
     const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text2);
     if (!match) throw new Error("Archived case needs a valid frontmatter block.");
     const newline = text2.includes("\r\n") ? "\r\n" : "\n";
-    let header2 = match[1];
-    for (const [key4, value] of Object.entries(fields)) {
-      header2 = header2.split(/\r?\n/).filter((line) => !new RegExp("^" + key4 + "\\s*:").test(line)).join(newline);
-      header2 += newline + key4 + ": " + JSON.stringify(value);
+    let header3 = match[1];
+    for (const [key5, value] of Object.entries(fields)) {
+      header3 = header3.split(/\r?\n/).filter((line) => !new RegExp("^" + key5 + "\\s*:").test(line)).join(newline);
+      header3 += newline + key5 + ": " + JSON.stringify(value);
     }
-    return "---" + newline + header2 + newline + "---" + newline + text2.slice(match[0].length);
+    return "---" + newline + header3 + newline + "---" + newline + text2.slice(match[0].length);
   }
   async function prepareRecoveryIdentity(entry, entries, target) {
     const changes = /* @__PURE__ */ new Map(), restoredTexts = /* @__PURE__ */ new Map();
@@ -3408,9 +3602,9 @@ function installAdminWorkspace(plugin, deps) {
       const data = plugin.adminRegistryRecord(record, parts[0], parts[1]);
       const currentRegistry = plugin.parseSurgeonRegistryText(registry.content);
       if (currentRegistry.invalid || Object.values(currentRegistry.registry.surgeons).some((r) => r.cst_id === expectedId)) throw new Error("Archived surgeon identity is already active elsewhere or current registry is invalid.");
-      const key4 = plugin.surgeonKey(parts[0], parts[1]), previous = changes.get(key4);
+      const key5 = plugin.surgeonKey(parts[0], parts[1]), previous = changes.get(key5);
       if (previous && previous.data.cst_id !== data.cst_id) throw new Error("Conflicting archived surgeon identities.");
-      changes.set(key4, Object.freeze({ specialty: parts[0], surgeon: parts[1], expected: null, data: Object.freeze(data) }));
+      changes.set(key5, Object.freeze({ specialty: parts[0], surgeon: parts[1], expected: null, data: Object.freeze(data) }));
     }
     for (const item of entries.filter((e) => isFile(e.object))) {
       const original = entry.target + item.path.slice(entry.source.length);
@@ -3568,7 +3762,8 @@ function installAdminWorkspace(plugin, deps) {
       ...plugin.allCaseFiles(),
       ...plugin.getSurgeonProfiles(),
       ...files().filter((f) => within(f.path, r.backend + "/_Graph")),
-      get(plugin.surgeonRegistryPath())
+      get(plugin.surgeonRegistryPath()),
+      get(r.backend + "/_Data/PA Library.md")
     ]) {
       if (isFile(file)) targets.set(file.path, file);
     }
@@ -3817,7 +4012,6 @@ function installAdminWorkspace(plugin, deps) {
       "migrateV012",
       "migrateV013",
       "repairAll",
-      "upgradeTemplateDefaultsV016",
       "replaceFileTextExpected"
     ];
     for (const name of helpers) if (typeof plugin[name] !== "function") throw new Error("Missing reset creation helper: " + name);
@@ -3829,6 +4023,7 @@ function installAdminWorkspace(plugin, deps) {
       initialized: false,
       completedMigrations: [],
       migrationFailures: {},
+      stockTemplateRevision: 0,
       templateDefaultsVersion: "",
       templateReviewCompleted: false,
       onboardingCompleted: {},
@@ -3880,9 +4075,9 @@ function installAdminWorkspace(plugin, deps) {
       }
       return result || object3;
     };
-    const scopedVault = new Proxy(vault, { get(target, key4) {
-      if (key4 === "create" || key4 === "createFolder") return (p, text2) => write(key4, p, text2);
-      if (key4 === "process" || key4 === "modify") return async (file, transform) => {
+    const scopedVault = new Proxy(vault, { get(target, key5) {
+      if (key5 === "create" || key5 === "createFolder") return (p, text2) => write(key5, p, text2);
+      if (key5 === "process" || key5 === "modify") return async (file, transform) => {
         const expected = await owned(file);
         assertSettings();
         let next;
@@ -3890,7 +4085,7 @@ function installAdminWorkspace(plugin, deps) {
           assertObject(file, expected.path);
           assertSettings();
           if (current !== expected.content) throw new Error("Sync changed a freshly initialized file.");
-          next = key4 === "modify" ? transform : transform(current);
+          next = key5 === "modify" ? transform : transform(current);
           return next;
         });
         const entry = { ...expected, content: next };
@@ -3898,21 +4093,21 @@ function installAdminWorkspace(plugin, deps) {
         created.set(entry.path, entry);
         return next;
       };
-      if (["delete", "trash", "rename", "createBinary", "modifyBinary", "adapter"].includes(key4)) {
+      if (["delete", "trash", "rename", "createBinary", "modifyBinary", "adapter"].includes(key5)) {
         return () => {
           throw new Error("Unsupported mutation during fresh reset initialization.");
         };
       }
-      if (["getFiles", "getMarkdownFiles", "getAllLoadedFiles"].includes(key4)) return () => target[key4]().filter((f) => inRoots(f.path));
-      const value = target[key4];
+      if (["getFiles", "getMarkdownFiles", "getAllLoadedFiles"].includes(key5)) return () => target[key5]().filter((f) => inRoots(f.path));
+      const value = target[key5];
       return typeof value === "function" ? value.bind(target) : value;
     } });
     scoped.app = {
       ...plugin.app,
       vault: scopedVault,
-      metadataCache: new Proxy(plugin.app.metadataCache || {}, { get(target, key4) {
-        if (key4 === "getFileCache") return () => null;
-        const value = target[key4];
+      metadataCache: new Proxy(plugin.app.metadataCache || {}, { get(target, key5) {
+        if (key5 === "getFileCache") return () => null;
+        const value = target[key5];
         return typeof value === "function" ? value.bind(target) : value;
       } }),
       fileManager: { processFrontMatter() {
@@ -3924,12 +4119,12 @@ function installAdminWorkspace(plugin, deps) {
       assertObject(file, expectedPath);
       const fm = parseFrontmatterObject2(entry.content);
       patcher(fm);
-      const header2 = Object.entries(fm).map(([key4, value]) => {
-        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key4)) throw new Error("Unexpected generated metadata key.");
-        return key4 + ": " + JSON.stringify(value);
+      const header3 = Object.entries(fm).map(([key5, value]) => {
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key5)) throw new Error("Unexpected generated metadata key.");
+        return key5 + ": " + JSON.stringify(value);
       }).join("\n");
       const body = entry.content.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "");
-      await scoped.replaceFileTextExpected(file, entry.content, "---\n" + header2 + "\n---\n" + body, "Reset metadata changed.", expectedPath);
+      await scoped.replaceFileTextExpected(file, entry.content, "---\n" + header3 + "\n---\n" + body, "Reset metadata changed.", expectedPath);
     };
     scoped.ensureLauncherNote = async () => {
       if (plan.launcher) {
@@ -3969,7 +4164,7 @@ function installAdminWorkspace(plugin, deps) {
     }
     const registry = await scoped.readSurgeonRegistry({ create: false });
     if (registry.invalid || registry.missing || Object.keys(registry.registry?.surgeons || {}).length) throw new Error("Fresh reset registry must be valid and empty.");
-    for (const name of ["migrateV011", "migrateV012", "migrateV013", "repairAll", "upgradeTemplateDefaultsV016"]) {
+    for (const name of ["migrateV011", "migrateV012", "migrateV013", "repairAll"]) {
       await verifyCreated();
       await scoped[name](false);
       await verifyCreated();
@@ -4066,7 +4261,9 @@ function installAdminWorkspace(plugin, deps) {
   async function renderMetrics(el) {
     el.empty();
     el.createEl("h2", { text: "CST metrics" });
-    const m = await metrics(), table = el.createEl("table", { cls: "cst-table" });
+    const m = await metrics();
+    if (!isDeveloper()) return;
+    const table = el.createEl("table", { cls: "cst-table" });
     for (const [label, value] of [
       ["Specialties", m.specialties],
       ["Surgeons", m.surgeons],
@@ -4089,9 +4286,13 @@ function installAdminWorkspace(plugin, deps) {
     for (const label of ["Specialty", "Surgeons", "Personal cases"]) head.createEl("th", { text: label });
     for (const g of m.groups) {
       const row = distribution.createEl("tr");
-      for (const value of [g.specialty, g.surgeons, g.cases]) row.createEl("td", { text: String(value) });
+      for (const value of [plugin.specialtyLabel?.(g.specialty) ?? g.specialty, g.surgeons, g.cases]) row.createEl("td", { text: String(value) });
     }
-    if (isDeveloper()) button(el, "Inspect structural diagnostics", () => plugin.renderHealth(el));
+    const diagnostics = el.createDiv();
+    button(diagnostics, "Inspect structural diagnostics", async () => {
+      diagnostics.empty();
+      await plugin.renderHealth(diagnostics);
+    });
   }
   async function renderRecovery(el) {
     el.empty();
@@ -4111,17 +4312,22 @@ function installAdminWorkspace(plugin, deps) {
       });
     }
     el.createEl("p", { text: "Preview one archived item before restoring. Existing files are preserved. Case conflicts use a recovered filename when the case identity is not already active." });
+    const results = el.createDiv();
     const catalog = await listRecovery();
+    watchMode(results, () => renderRecoveryEntries(results, catalog, el));
+  }
+  function renderRecoveryEntries(el, catalog, host) {
+    el.empty();
     const visible = catalog.entries.filter((e) => isDeveloper() || ["Case", "Specialty", "Surgeon"].includes(e.category));
     const groups = /* @__PURE__ */ new Map();
     for (const entry of visible) {
-      const parts = caseParts(entry.target), key4 = parts ? parts[0] + "/" + parts[1] : entry.category;
-      if (!groups.has(key4)) {
+      const parts = caseParts(entry.target), key5 = parts ? parts[0] + "/" + parts[1] : entry.category;
+      if (!groups.has(key5)) {
         const section = el.createEl("details"), summary = section.createEl("summary", { text: parts ? `${parts[0]} — ${parts[1]}` : entry.category });
         if (deps.setIcon) deps.setIcon(summary.createSpan(), parts ? "users" : "folder-archive");
-        groups.set(key4, section);
+        groups.set(key5, section);
       }
-      const row = groups.get(key4).createDiv();
+      const row = groups.get(key5).createDiv();
       const name = row.createEl("span", { text: entry.label });
       if (deps.setIcon) deps.setIcon(name.createSpan(), entry.category === "Specialty" ? "folder-heart" : entry.category === "Surgeon" ? "user-round" : "file-text");
       button(row, "Preview restore", async () => {
@@ -4133,7 +4339,7 @@ function installAdminWorkspace(plugin, deps) {
           plan.changes?.length ? plan.changes.length + " missing surgeon profiles will also be restored from the archive after backing up the current registry." : plan.kind === "recovery-folder" ? plan.inventory.length + " files/folders will be copied. Archive originals and partial restores are retained on conflicts." : "New files will be created. Original archives stay available; restored folder names update only routing metadata."
         ])) {
           await restore(plan);
-          await plugin.renderRecoveryWorkspace(el);
+          await plugin.renderRecoveryWorkspace(host);
         }
       });
     }
@@ -4153,7 +4359,7 @@ function installAdminWorkspace(plugin, deps) {
       for (const item of vault.getAllLoadedFiles().filter((f) => within(f.path, `${r.backend}/Admin/Backups`) || within(f.path, r.archive))) {
         const row = el.createDiv();
         row.createEl("span", { text: item.path });
-        if (isFile(item)) button(row, "Inspect", () => plugin.openFile(item));
+        if (isFile(item)) button(row, "Inspect", () => isDeveloper() && plugin.openFile(item));
       }
       el.createEl("p", { text: "Unmanifested archives and legacy migration Undo snapshots are inspection-only. Reset archives retain complete folders; restoring them requires matching the original roots and resolving live registry conflicts." });
     }
@@ -4218,19 +4424,39 @@ function installAdminWorkspace(plugin, deps) {
       new ResetDialog(plugin.app).open();
     });
   }
+  function watchMode(host, draw) {
+    for (const node of modeViews.keys()) if (node.isConnected === false) modeViews.delete(node);
+    let previous;
+    const refresh = () => {
+      const current = isDeveloper();
+      if (previous === current) return;
+      draw(current);
+      previous = current;
+    };
+    modeViews.set(host, refresh);
+    refresh();
+  }
   function refreshMode() {
     for (const [el, page] of guardedViews) {
       if (el.isConnected === false) guardedViews.delete(el);
       else if (!isDeveloper()) guard(page, el);
     }
+    for (const [host, refresh] of modeViews) {
+      if (host.isConnected === false) modeViews.delete(host);
+      else refresh();
+    }
   }
   function guard(page, el) {
-    if (ADMIN_DEVELOPER_PAGES.includes(page)) guardedViews.set(el, page);
-    if (!isDeveloper() && ADMIN_DEVELOPER_PAGES.includes(page)) {
+    if (!ADMIN_DEVELOPER_PAGES.includes(page)) return true;
+    if (!isDeveloper()) {
+      guardedViews.delete(el);
+      const home = el.querySelector?.(".cst-app-home-nav");
       el.empty();
+      if (home) el.prepend(home);
       el.createEl("p", { text: "This page is available in Developer mode. Open Admin to change the display mode." });
       return false;
     }
+    guardedViews.set(el, page);
     return true;
   }
   async function renderRepair(el, kind = "backend") {
@@ -4253,11 +4479,26 @@ function installAdminWorkspace(plugin, deps) {
   }
   async function renderAdmin(el) {
     el.empty();
-    el.createEl("h2", { text: "Admin" });
-    el.createEl("p", { text: isDeveloper() ? "Developer mode shows internal tools. This display preference is not a security boundary." : "Manage your case workspace and recover archived content." });
-    const enabling = !isDeveloper();
+    const workspace = el.createEl("h2", { text: "Workspace", attr: { tabindex: "-1" } });
+    let enabling = !isDeveloper();
+    const nav = el.createDiv({ cls: "cst-admin-action-grid" });
+    const exportRow = el.createDiv({ cls: "cst-library-export-entry" });
+    const utilities = el.createDiv({ cls: "cst-admin-utilities" });
+    function action(parent4, id2, label, icon, run) {
+      const control = button(parent4, label, () => {
+        resetMode();
+        return run(control);
+      });
+      control.setAttribute?.("data-cst-page", id2);
+      if (deps.setIcon) {
+        const glyph = control.createSpan({ cls: "cst-admin-icon", attr: { "aria-hidden": "true" } });
+        deps.setIcon(glyph, icon);
+        control.prepend(glyph);
+      }
+    }
+    action(utilities, "tabs", "Clear CST Notes tabs", "x-square", () => plugin.clearCSTTabs());
     let armed = false;
-    const mode = el.createEl("button", { text: enabling ? "Enable developer mode" : "Disable developer mode", attr: { type: "button" } });
+    const mode = utilities.createEl("button", { text: enabling ? "Enable developer mode" : "Disable developer mode", attr: { type: "button" } });
     mode.onclick = async () => {
       if (mode.disabled) return;
       if (enabling && !armed && !isDeveloper()) {
@@ -4269,7 +4510,7 @@ function installAdminWorkspace(plugin, deps) {
       mode.disabled = true;
       try {
         if (isDeveloper() !== enabling) await setDeveloperMode(enabling);
-        await plugin.renderAdminWorkspace(el);
+        else refreshMode();
       } catch (error) {
         el.createEl("p", { text: error.message, attr: { role: "alert" } });
       } finally {
@@ -4288,49 +4529,106 @@ function installAdminWorkspace(plugin, deps) {
     mode.onkeydown = (event) => {
       if (event.key === "Escape") resetMode();
     };
-    const nav = el.createDiv({ cls: "cst-admin-action-grid" });
-    const exportRow = el.createDiv({ cls: "cst-library-export-entry" });
-    const body = el.createDiv();
-    button(exportRow, "Export / Data Portability", async () => {
+    const developerArea = el.createDiv();
+    const content = el.createDiv({ cls: "cst-admin-content" });
+    content.hidden = true;
+    let active;
+    function clearDetail() {
+      if (!active) return;
+      active.control.setAttribute?.("aria-current", "false");
+      guardedViews.delete(active.body);
+      content.empty();
+      content.hidden = true;
+      active = null;
+    }
+    function showDetail(page) {
+      content.hidden = false;
+      page.control.setAttribute?.("aria-current", "page");
+      page.back.focus?.({ preventScroll: true });
+      content.scrollIntoView?.({ block: "start" });
+    }
+    function backToAdmin(page) {
+      if (active !== page) return;
       resetMode();
-      body.empty();
-      const render = deps.adminPages?.portability || plugin.renderLibraryPortability;
-      await render(body);
-    });
-    const pages = {
-      specialtyCreate: ["New Specialty", () => plugin.openNewSpecialty()],
-      surgeonDelete: ["Delete Surgeon", openDeleteSurgeon],
-      settings: ["Settings", (target) => plugin.renderConfig(target)],
-      tabs: ["Clear CST Notes tabs", () => plugin.clearCSTTabs()],
-      navigation: ["Navigation", (target) => plugin.renderInterfaceStatus(target)],
-      surgeons: ["Surgeons", (target) => plugin.renderSurgeonAdmin(target)],
-      templates: ["Templates", (target) => plugin.renderTemplateAdmin(target)],
-      import: ["Import", (target) => plugin.renderImportWorkspace(target)],
-      resources: ["Resources", (target) => plugin.renderResourceAdmin(target)],
-      images: ["Images", (target) => plugin.renderImageAdmin(target)],
-      onboarding: ["Onboarding", (target) => plugin.renderOnboardingAdmin(target)],
-      recovery: ["Recovery", renderRecovery],
-      metrics: ["Metrics", renderMetrics],
-      verification: ["Verification", (target) => plugin.renderVerification(target)],
-      activity: ["Recent activity", (target) => plugin.renderActivity(target)],
-      system: ["System", (target) => plugin.renderSystem(target)],
-      metadata: ["Metadata", (target) => plugin.renderMetadataAdmin(target)],
-      repair: ["Repair", renderRepair],
-      migrations: ["Migrations", (target) => plugin.renderMigrations(target)],
-      reset: ["Reset", renderReset]
-    };
-    for (const [id2, [label, fallback]] of Object.entries(pages)) {
-      if (!isDeveloper() && ADMIN_DEVELOPER_PAGES.includes(id2)) continue;
-      button(nav, label, async () => {
-        resetMode();
-        body.empty();
+      if (page.settingsEditor) {
+        page.control.setAttribute?.("aria-current", "false");
+        content.hidden = true;
+      } else clearDetail();
+      const target = page.control.disabled ? workspace : page.control;
+      target.focus?.({ preventScroll: true });
+      target.scrollIntoView?.({ block: target === workspace ? "start" : "center" });
+    }
+    function pageButton(parent4, id2, label, icon, fallback) {
+      action(parent4, id2, label, icon, async (control) => {
+        if (ADMIN_DEVELOPER_PAGES.includes(id2) && !isDeveloper()) return;
+        if (active?.control === control && active.settingsEditor) return showDetail(active);
+        clearDetail();
+        const header3 = content.createEl("header", { cls: "cst-admin-detail-header" });
+        const back = header3.createEl("button", {
+          cls: "cst-admin-back",
+          text: "← Admin",
+          attr: { type: "button", "aria-label": "Back to Admin from " + label }
+        });
+        header3.createSpan({ cls: "cst-admin-detail-title", text: label, attr: { role: "heading", "aria-level": "2" } });
+        const body = content.createDiv({ cls: "cst-admin-detail-body" });
+        const page = { id: id2, control, back, body };
+        active = page;
+        back.onclick = () => backToAdmin(page);
+        showDetail(page);
         if (!guard(id2, body)) return;
         const render = deps.adminPages?.[id2] || fallback;
-        if (render) await render(body);
-        else body.createEl("p", { text: `${label} is awaiting host page integration.` });
+        try {
+          const pending2 = render(body);
+          if (body.querySelector?.("h2")?.textContent === label) body.classList.add("cst-admin-repeated-title");
+          await pending2;
+          if (id2 === "settings") page.settingsEditor = body.querySelector?.(".cst-glove-type-editor");
+        } catch (error) {
+          body.createEl("p", { text: error.message || String(error), attr: { role: "alert" } });
+        }
       });
     }
-    await renderMetrics(body);
+    pageButton(exportRow, "portability", "Export / Data Portability", "download", (target) => plugin.renderLibraryPortability(target));
+    action(nav, "specialtyCreate", "New Specialty", "folder-plus", () => plugin.openNewSpecialty());
+    action(nav, "caseRename", "Rename case", "pencil", () => plugin.openRenameCase());
+    const pages = {
+      surgeons: ["Surgeons", "users", (target) => plugin.renderSurgeonAdmin(target)],
+      pas: ["PA library", "contact", (target) => plugin.renderPAAdmin(target)],
+      templates: ["Templates", "layout-template", (target) => plugin.renderTemplateAdmin(target)],
+      images: ["Images", "image", (target) => plugin.renderImageAdmin(target)],
+      import: ["Import", "file-input", (target) => plugin.renderImportWorkspace(target)],
+      verification: ["Verification", "check-circle", (target) => plugin.renderVerification(target)],
+      settings: ["Settings", "settings", (target) => plugin.renderConfig(target)],
+      onboarding: ["Onboarding", "book-open", (target) => plugin.renderOnboardingAdmin(target)],
+      recovery: ["Recovery", "history", renderRecovery],
+      navigation: ["Navigation", "compass", (target) => plugin.renderInterfaceStatus(target)],
+      activity: ["Recent activity", "clock", (target) => plugin.renderActivity(target)],
+      metrics: ["Metrics", "bar-chart-2", (target) => plugin.renderMetricsWorkspace(target)],
+      resources: ["Resources", "library", (target) => plugin.renderResourceAdmin(target)],
+      system: ["System", "monitor", (target) => plugin.renderSystem(target)],
+      metadata: ["Metadata", "tags", (target) => plugin.renderMetadataAdmin(target)],
+      repair: ["Repair", "wrench", renderRepair],
+      migrations: ["Migrations", "database", (target) => plugin.renderMigrations(target)],
+      reset: ["Reset", "alert-triangle", renderReset]
+    };
+    for (const [id2, [label, icon, fallback]] of Object.entries(pages)) {
+      if (!ADMIN_DEVELOPER_PAGES.includes(id2)) pageButton(nav, id2, label, icon, fallback);
+    }
+    action(nav, "surgeonDelete", "Delete Surgeon", "user-minus", openDeleteSurgeon);
+    watchMode(mode, (enabled) => {
+      enabling = !enabled;
+      resetMode();
+      developerArea.empty();
+      if (!enabled) {
+        if (ADMIN_DEVELOPER_PAGES.includes(active?.id)) clearDetail();
+        return;
+      }
+      const tools = developerArea.createDiv({ cls: "cst-admin-developer" });
+      tools.createEl("h2", { text: "Developer tools" });
+      const developerNav = tools.createDiv({ cls: "cst-admin-action-grid" });
+      for (const [id2, [label, icon, fallback]] of Object.entries(pages)) {
+        if (ADMIN_DEVELOPER_PAGES.includes(id2)) pageButton(developerNav, id2, label, icon, fallback);
+      }
+    });
   }
   const api = {
     get developerMode() {
@@ -4347,6 +4645,7 @@ function installAdminWorkspace(plugin, deps) {
       return Object.freeze({ busy, phase });
     },
     guard,
+    watchMode,
     refreshMode,
     initializeAfterReset,
     previewResetReview,
@@ -4388,7 +4687,7 @@ function installAdminWorkspace(plugin, deps) {
       if (!guard(page, el)) return;
       if (name === "renderGraphAdmin" || name === "renderRepairAdmin") return renderRepair(el, name === "renderGraphAdmin" ? "graph" : "backend");
       el.addEventListener?.("click", (event) => {
-        if (!isDeveloper()) {
+        if (!isDeveloper() && !event.target.closest?.(".cst-app-home-nav")) {
           event.preventDefault();
           event.stopImmediatePropagation();
           guard(page, el);
@@ -4398,10 +4697,6 @@ function installAdminWorkspace(plugin, deps) {
       if (!isDeveloper()) guard(page, el);
     };
   }
-  const originalHealth = plugin.renderHealth;
-  if (typeof originalHealth === "function") plugin.renderHealth = async function(el) {
-    return isDeveloper() ? originalHealth.call(this, el) : renderMetrics(el);
-  };
   const originalAction = plugin.runAdminAction;
   if (typeof originalAction === "function") plugin.runAdminAction = async function(label, action, ...args) {
     if (ADMIN_INTERNAL_ACTIONS.has(label) && !isDeveloper()) {
@@ -4625,7 +4920,7 @@ function installAttachmentRecovery(plugin, {
       resolutions.set(chain, target);
       return target;
     }
-    const names = /* @__PURE__ */ new Map();
+    const names2 = /* @__PURE__ */ new Map();
     function pathsNamed(name) {
       return [.../* @__PURE__ */ new Set([
         ...records.flatMap((record) => [record.original, record.target]),
@@ -4639,13 +4934,13 @@ function installAttachmentRecovery(plugin, {
         const matches = pathsNamed(link.target);
         paths.push(...matches);
       } else {
-        const relative = linkPath(note, link.target);
-        paths.push(relative);
+        const relative2 = linkPath(note, link.target);
+        paths.push(relative2);
         if (!link.target.startsWith(".") && !link.target.startsWith("/")) paths.push(validateAttachmentPath(link.target));
       }
       const possible = [...new Set(paths)].filter((path) => byOriginal.has(key2(path)) || byTarget.has(key2(path)) || exactFile(path));
       if (historicalOnly && !possible.some((path) => byOriginal.has(key2(path)) || byTarget.has(key2(path)))) return null;
-      if (!link.target.includes("/")) names.set(link.target, pathsNamed(link.target));
+      if (!link.target.includes("/")) names2.set(link.target, pathsNamed(link.target));
       for (const path of new Set(paths)) lookup(path);
       const groups = /* @__PURE__ */ new Map();
       for (const path of possible) {
@@ -4676,7 +4971,7 @@ function installAttachmentRecovery(plugin, {
         throw new Error("Image move manifests changed during recovery. Wait for Sync.");
       }
       for (const [path, file] of lookups) if (exactFile(path) !== file) throw new Error("Image recovery destination changed: " + path);
-      for (const [name, paths] of names) if (JSON.stringify(pathsNamed(name)) !== JSON.stringify(paths)) throw new Error("Image basename resolution changed during recovery.");
+      for (const [name, paths] of names2) if (JSON.stringify(pathsNamed(name)) !== JSON.stringify(paths)) throw new Error("Image basename resolution changed during recovery.");
       await checkStates();
       if (before !== revision) throw new Error("Sync changed the vault while validating image recovery.");
     }
@@ -5140,10 +5435,10 @@ function installAttachmentFeatures(plugin, { TFile: TFile2, Modal: Modal2, Notic
     });
     previews.set(preview, internal);
     for (const check of archiveChecks) await check.assertUnchanged();
-    await validate(internal);
+    await validate2(internal);
     return preview;
   };
-  async function validate(plan, { owned = /* @__PURE__ */ new Map(), evidence = [], attempted = [], written = false, snapshot = "", readBinaries = true } = {}) {
+  async function validate2(plan, { owned = /* @__PURE__ */ new Map(), evidence = [], attempted = [], written = false, snapshot = "", readBinaries = true } = {}) {
     const before = revision;
     if (plugin.unloading || plan.destination !== destinationRoot(root()) || plan.contentRoot !== plugin.contentRoot || plan.backendRoot !== plugin.p("")) throw new Error("Image settings changed; preview again.");
     const expected = new Map(plan.inventory.map((entry) => [entry.path, entry.file]));
@@ -5224,7 +5519,7 @@ function installAttachmentFeatures(plugin, { TFile: TFile2, Modal: Modal2, Notic
           return register(file);
         };
         try {
-          await validate(plan);
+          await validate2(plan);
           for (const check of plan.archiveChecks) await check.assertUnchanged();
           if (!selected.length) return { moved: 0 };
           const previousPaths = new Set(allItems().map((item) => key3(item.path)));
@@ -5264,10 +5559,10 @@ function installAttachmentFeatures(plugin, { TFile: TFile2, Modal: Modal2, Notic
           if (await readText(manifest, manifestPath) !== manifestText) throw new Error("Image move manifest changed before moving images.");
           evidence.push({ file: manifest, path: manifestPath, text: manifestText });
           for (const entry of evidence.filter((entry2) => entry2.bytes)) await readImage(entry);
-          await validate(plan, { owned, evidence, snapshot, readBinaries: false });
+          await validate2(plan, { owned, evidence, snapshot, readBinaries: false });
           await plugin.ensureFolder(plan.destination);
           for (const candidate of selected) {
-            await validate(plan, { owned, evidence, snapshot, attempted, readBinaries: false });
+            await validate2(plan, { owned, evidence, snapshot, attempted, readBinaries: false });
             const beforeRead = revision;
             await readImage(candidate);
             if (revision !== beforeRead || occupied(candidate.target)) throw new Error("Vault changed before the image move; preview again.");
@@ -5275,10 +5570,10 @@ function installAttachmentFeatures(plugin, { TFile: TFile2, Modal: Modal2, Notic
             await plugin.renameVaultItem(candidate.file, candidate.target, candidate.path);
             assertFile(candidate.file, candidate.target);
           }
-          await validate(plan, { owned, evidence, snapshot, attempted });
+          await validate2(plan, { owned, evidence, snapshot, attempted });
           await plugin.applyExpectedTextPlans(plan.plans, "Image link update");
           written = true;
-          await validate(plan, { owned, evidence, snapshot, attempted, written });
+          await validate2(plan, { owned, evidence, snapshot, attempted, written });
           new Notice2("Images organized. Backup: " + snapshot);
           return { moved: selected.length, snapshot };
         } catch (error) {
@@ -5308,10 +5603,12 @@ function installAttachmentFeatures(plugin, { TFile: TFile2, Modal: Modal2, Notic
     el.empty();
     el.createEl("h2", { text: "Images" });
     el.createEl("p", { text: "Organize newly added and older local case images after reviewing the moves below. Shared notes are checked and their supported links are updated. Unsupported references stay in place. A backup is created before moving images." });
-    const label = el.createEl("label", { text: "Image folder " });
+    const label = el.createEl("label", { text: "Image folder", cls: "cst-image-folder" });
     const input = label.createEl("input", { type: "text" });
     input.value = root();
-    const save = el.createEl("button", { text: "Save image folder" });
+    bindFieldExit(input);
+    const actions = el.createEl("div", { cls: "cst-actions" });
+    const save = actions.createEl("button", { text: "Save image folder" });
     save.onclick = () => plugin.navigateFromUI("Save image folder", async () => {
       if (plugin.imageOrganizationBusy) throw new Error("Wait for image organization to finish before changing its folder.");
       const path = destinationRoot(input.value);
@@ -5325,7 +5622,7 @@ function installAttachmentFeatures(plugin, { TFile: TFile2, Modal: Modal2, Notic
       }
       new Notice2("Image folder saved. Use Preview to organize case images.");
     });
-    const previewButton = el.createEl("button", { text: "Preview image organization" });
+    const previewButton = actions.createEl("button", { text: "Preview image organization", cls: "mod-cta" });
     previewButton.onclick = () => plugin.navigateFromUI("Preview images", async () => {
       const plan = await plugin.previewImageOrganization();
       class ImagePreview extends Modal2 {
@@ -5430,7 +5727,7 @@ var DEFAULT_GLOVE_LABELS = Object.freeze({ O: "Ortho", B: "Blue", W: "White" });
 var GOWNS = Object.freeze(["XL", "XL-Long", "2X", "2X-Long", "Unknown"]);
 var LEGACY_ALIASES = Object.freeze({ O: ["ortho", "othro", "orthopedic"], B: ["blue"], W: ["white"] });
 var DEFAULT_GLOVE_TYPES = Object.freeze(Object.entries(DEFAULT_GLOVE_LABELS).map(([code, label]) => Object.freeze({ code, label, aliases: Object.freeze([...LEGACY_ALIASES[code]]) })));
-var own2 = (object3, key4) => Object.prototype.hasOwnProperty.call(object3, key4);
+var own2 = (object3, key5) => Object.prototype.hasOwnProperty.call(object3, key5);
 var equal2 = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 var phraseKey = (value) => value.trim().replace(/\s+/g, " ").normalize("NFKC").toUpperCase().toLowerCase();
 var escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -5461,11 +5758,11 @@ function decimalSize(value) {
   return normalized;
 }
 function compareDecimals(left, right) {
-  const [li, lf = ""] = left.split("."), [ri, rf = ""] = right.split(".");
+  const [li, lf2 = ""] = left.split("."), [ri, rf = ""] = right.split(".");
   if (li.length !== ri.length) return li.length - ri.length;
   if (li !== ri) return li < ri ? -1 : 1;
-  const width = Math.max(lf.length, rf.length);
-  const lp = lf.padEnd(width, "0"), rp = rf.padEnd(width, "0");
+  const width = Math.max(lf2.length, rf.length);
+  const lp = lf2.padEnd(width, "0"), rp = rf.padEnd(width, "0");
   return lp === rp ? 0 : lp < rp ? -1 : 1;
 }
 function normalizeGloveSizes(input = DEFAULT_GLOVE_SIZES) {
@@ -5513,9 +5810,9 @@ function labelAliases(label) {
 function uniqueAliases(values) {
   const seen = /* @__PURE__ */ new Set();
   return values.filter((value) => {
-    const key4 = phraseKey(value);
-    if (seen.has(key4)) return false;
-    seen.add(key4);
+    const key5 = phraseKey(value);
+    if (seen.has(key5)) return false;
+    seen.add(key5);
     return true;
   });
 }
@@ -5523,19 +5820,19 @@ function makeTypeIndex(types) {
   const index = /* @__PURE__ */ new Map();
   for (const type of types) {
     for (const phrase of [type.code, ...labelAliases(type.label), ...type.aliases]) {
-      const key4 = phraseKey(phrase);
-      const previous = index.get(key4);
+      const key5 = phraseKey(phrase);
+      const previous = index.get(key5);
       if (previous && previous.code !== type.code) invalid(`Ambiguous glove code or label "${phrase}" belongs to both ${previous.code} and ${type.code}.`, phrase, "gloveTypes");
-      index.set(key4, { phrase, code: type.code });
+      index.set(key5, { phrase, code: type.code });
     }
   }
-  for (const key4 of index.keys()) {
-    if (/x$/.test(key4) && (index.has(key4.slice(0, -1).trim()) || reserved.has(key4.slice(0, -1).trim()))) {
-      invalid(`Glove code or label "${index.get(key4).phrase}" is ambiguous with the quantity marker x.`, key4, "gloveTypes");
+  for (const key5 of index.keys()) {
+    if (/x$/.test(key5) && (index.has(key5.slice(0, -1).trim()) || reserved.has(key5.slice(0, -1).trim()))) {
+      invalid(`Glove code or label "${index.get(key5).phrase}" is ambiguous with the quantity marker x.`, key5, "gloveTypes");
     }
-    const suffix = /\s+(?:two|three|four|unknown)$/.exec(key4);
-    if (suffix && index.has(key4.slice(0, suffix.index))) {
-      invalid(`Glove label "${index.get(key4).phrase}" is ambiguous with another glove entry or quantity.`, key4, "gloveTypes");
+    const suffix = /\s+(?:two|three|four|unknown)$/.exec(key5);
+    if (suffix && index.has(key5.slice(0, suffix.index))) {
+      invalid(`Glove label "${index.get(key5).phrase}" is ambiguous with another glove entry or quantity.`, key5, "gloveTypes");
     }
   }
   return [...index.values()].sort((left, right) => right.phrase.length - left.phrase.length).map((entry) => ({
@@ -5678,21 +5975,21 @@ function createGloveSettingsDraft(settings = {}, { includeOrdinarySettings = fal
     ...includeOrdinarySettings && settings.developerMode === true ? { verificationDebounceSeconds: String((settings.verificationDebounceMs ?? 45e3) / 1e3) } : {}
   };
 }
-function validateOrdinaryValue(key4, value) {
-  if (key4 === "defaultGown" && GOWNS.includes(value)) return value;
-  if (key4 === "verificationDebounceMs" && Number.isSafeInteger(value) && value >= 5e3 && value <= 2147483647) return value;
-  invalid(key4 === "defaultGown" ? "Choose a supported default gown." : "Verification debounce must be at least 5 seconds and within the timer limit.", value, key4);
+function validateOrdinaryValue(key5, value) {
+  if (key5 === "defaultGown" && GOWNS.includes(value)) return value;
+  if (key5 === "verificationDebounceMs" && Number.isSafeInteger(value) && value >= 5e3 && value <= 2147483647) return value;
+  invalid(key5 === "defaultGown" ? "Choose a supported default gown." : "Verification debounce must be at least 5 seconds and within the timer limit.", value, key5);
 }
-function ordinaryValue(settings, key4) {
-  return settings?.[key4] ?? (key4 === "defaultGown" ? "XL" : 45e3);
+function ordinaryValue(settings, key5) {
+  return settings?.[key5] ?? (key5 === "defaultGown" ? "XL" : 45e3);
 }
 function ordinaryChanges(baseline, current, draft) {
   const changes = {};
-  const set = (key4, value) => {
-    validateOrdinaryValue(key4, value);
-    const before = ordinaryValue(current, key4);
-    const merged = mergeField(ordinaryValue(baseline, key4), value, before, key4);
-    if (!equal2(merged, before)) changes[key4] = { before, value: merged };
+  const set = (key5, value) => {
+    validateOrdinaryValue(key5, value);
+    const before = ordinaryValue(current, key5);
+    const merged = mergeField(ordinaryValue(baseline, key5), value, before, key5);
+    if (!equal2(merged, before)) changes[key5] = { before, value: merged };
   };
   if (own2(draft, "defaultGown")) set("defaultGown", draft.defaultGown);
   if (own2(draft, "verificationDebounceSeconds")) {
@@ -5711,28 +6008,28 @@ function ordinaryChanges(baseline, current, draft) {
 }
 function resolveOrdinaryChanges(changes, current) {
   const patch = {};
-  for (const [key4, change] of Object.entries(changes || {})) {
-    validateOrdinaryValue(key4, change.value);
-    patch[key4] = mergeField(change.before, change.value, ordinaryValue(current, key4), key4);
+  for (const [key5, change] of Object.entries(changes || {})) {
+    validateOrdinaryValue(key5, change.value);
+    patch[key5] = mergeField(change.before, change.value, ordinaryValue(current, key5), key5);
   }
   return patch;
 }
 function conflict2(field) {
   invalid(`Glove ${field} changed in another window or device. Reload settings before saving.`, field, "conflict");
 }
-function mergeField(base, draft, current, field) {
-  if (equal2(base, draft)) return current;
-  if (!equal2(base, current) && !equal2(draft, current)) conflict2(field);
+function mergeField(base2, draft, current, field) {
+  if (equal2(base2, draft)) return current;
+  if (!equal2(base2, current) && !equal2(draft, current)) conflict2(field);
   return draft;
 }
 function prepareGloveSettingsSave({ baselineSettings, currentSettings = baselineSettings, draft }) {
-  const base = normalizeGloveConfig(baselineSettings), current = normalizeGloveConfig(currentSettings);
+  const base2 = normalizeGloveConfig(baselineSettings), current = normalizeGloveConfig(currentSettings);
   if (!isObject(draft) || !Array.isArray(draft.gloveTypes)) invalid("Invalid glove settings draft.", draft, "settings");
   const ordinary = ordinaryChanges(baselineSettings, currentSettings, draft);
   const desiredSizes = normalizeGloveSizes(draft.gloveSizes);
-  const gloveSizes = mergeField(base.gloveSizes, desiredSizes, current.gloveSizes, "sizes");
+  const gloveSizes = mergeField(base2.gloveSizes, desiredSizes, current.gloveSizes, "sizes");
   const desired = draft.gloveTypes.map((row) => ({ ...normalizeGloveTypes([row])[0], originalCode: row.originalCode }));
-  const baselineRows = new Map(base.gloveTypes.map((row) => [row.code, row]));
+  const baselineRows = new Map(base2.gloveTypes.map((row) => [row.code, row]));
   const latestRows = new Map(current.gloveTypes.map((row) => [row.code, { ...row, aliases: [...row.aliases] }]));
   const seen = /* @__PURE__ */ new Set(), renames = {};
   for (const row of desired) {
@@ -5763,13 +6060,13 @@ function prepareGloveSettingsSave({ baselineSettings, currentSettings = baseline
     ]);
     if (merged.code === original) latestRows.set(original, merged);
     else {
-      const ordered2 = [...latestRows].map(([key4, value]) => key4 === original ? [merged.code, merged] : [key4, value]);
+      const ordered2 = [...latestRows].map(([key5, value]) => key5 === original ? [merged.code, merged] : [key5, value]);
       latestRows.clear();
-      for (const [key4, value] of ordered2) latestRows.set(key4, value);
+      for (const [key5, value] of ordered2) latestRows.set(key5, value);
     }
     if (merged.code !== original) renames[original] = merged.code;
   }
-  for (const before of base.gloveTypes) {
+  for (const before of base2.gloveTypes) {
     if (seen.has(before.code)) continue;
     const latest = latestRows.get(before.code);
     if (latest && !equal2(before, latest)) conflict2(`type ${before.code}`);
@@ -5837,19 +6134,19 @@ function migrateGloveValue(value, plan) {
 function migrateGloveRegistry(registry, plan) {
   if (!isObject(registry) || !isObject(registry.surgeons)) invalid("Invalid surgeon registry; glove migration stopped.", registry, "registry");
   const context = migrationContext(plan), changedKeys = [];
-  const surgeons = Object.fromEntries(Object.entries(registry.surgeons).map(([key4, record]) => {
-    if (!isObject(record)) invalid(`Invalid surgeon record: ${key4}.`, record, "registry");
-    if (!own2(record, "gloves")) return [key4, record];
+  const surgeons = Object.fromEntries(Object.entries(registry.surgeons).map(([key5, record]) => {
+    if (!isObject(record)) invalid(`Invalid surgeon record: ${key5}.`, record, "registry");
+    if (!own2(record, "gloves")) return [key5, record];
     let gloves;
     try {
       gloves = migrateValue(record.gloves, context);
     } catch (error) {
-      error.recordKey = key4;
+      error.recordKey = key5;
       throw error;
     }
-    if (gloves === record.gloves) return [key4, record];
-    changedKeys.push(key4);
-    return [key4, { ...record, gloves }];
+    if (gloves === record.gloves) return [key5, record];
+    changedKeys.push(key5);
+    return [key5, { ...record, gloves }];
   }));
   return { registry: changedKeys.length ? { ...registry, surgeons } : registry, changedKeys };
 }
@@ -5871,15 +6168,15 @@ function initializeGloveSettings(plugin) {
 }
 async function persistGlovePatch(plugin, patch) {
   if (plugin.unloading) throw new Error("CST Notes is unloading. Retry the glove update after reopening it.");
-  const before = Object.fromEntries(Object.keys(patch).map((key4) => [key4, { present: own2(plugin.settings, key4), value: plugin.settings[key4] }]));
+  const before = Object.fromEntries(Object.keys(patch).map((key5) => [key5, { present: own2(plugin.settings, key5), value: plugin.settings[key5] }]));
   Object.assign(plugin.settings, patch);
   try {
     await plugin.saveSettings();
   } catch (error) {
-    for (const [key4, previous] of Object.entries(before)) {
-      if (!equal2(plugin.settings[key4], patch[key4])) continue;
-      if (previous.present) plugin.settings[key4] = previous.value;
-      else delete plugin.settings[key4];
+    for (const [key5, previous] of Object.entries(before)) {
+      if (!equal2(plugin.settings[key5], patch[key5])) continue;
+      if (previous.present) plugin.settings[key5] = previous.value;
+      else delete plugin.settings[key5];
     }
     throw error;
   }
@@ -5890,10 +6187,10 @@ function installGloveSettingsRuntime(plugin, { refresh = async () => {
   plugin.gloveSettingsRuntimeInstalled = true;
   const mutate = plugin.mutateSurgeonRegistry.bind(plugin);
   plugin.mutateSurgeonRegistry = (mutator, options) => mutate((registry) => {
-    const previous = new Map(Object.entries(registry.surgeons).map(([key4, record]) => [key4, record?.gloves]));
+    const previous = new Map(Object.entries(registry.surgeons).map(([key5, record]) => [key5, record?.gloves]));
     const result = mutator(registry);
-    for (const [key4, record] of Object.entries(registry.surgeons)) {
-      if (record && record.gloves !== previous.get(key4)) {
+    for (const [key5, record] of Object.entries(registry.surgeons)) {
+      if (record && record.gloves !== previous.get(key5)) {
         const config = plugin.settings.gloveMigration?.config || plugin.settings;
         normalizeGloves(record.gloves, config);
       }
@@ -5905,8 +6202,8 @@ function installGloveSettingsRuntime(plugin, { refresh = async () => {
     const saved = await plugin.loadData();
     if (saved && typeof saved === "object") {
       Object.assign(plugin.settings, saved);
-      for (const key4 of ["gloveTypes", "gloveSizes", "gloveLabels", "gloveMigration"]) {
-        if (!own2(saved, key4)) delete plugin.settings[key4];
+      for (const key5 of ["gloveTypes", "gloveSizes", "gloveLabels", "gloveMigration"]) {
+        if (!own2(saved, key5)) delete plugin.settings[key5];
       }
     }
     initializeGloveSettings(plugin);
@@ -5931,6 +6228,7 @@ function installGloveSettingsRuntime(plugin, { refresh = async () => {
         return migrated.changedKeys;
       }, { create: false });
     }
+    await plugin.paLibrary?.migrateGloves(plan);
     await reload();
     if (!equal2(plugin.settings.gloveMigration, plan) || !equal2(normalizeGloveConfig(plugin.settings), bridgeConfig(plan))) conflict2("pending update");
     await persistGlovePatch(plugin, { ...plan.config, ...resolveOrdinaryChanges(plan.ordinaryChanges, plugin.settings), gloveMigration: null });
@@ -5961,7 +6259,9 @@ function installGloveSettingsRuntime(plugin, { refresh = async () => {
     if (state.invalid) throw new Error(`Glove settings stopped: ${state.error}`);
     if (state.missing && plugin.settings.initialized) throw new Error("The surgeon registry is missing. Wait for Sync before changing glove types or sizes.");
     if (!state.missing) migrateGloveRegistry(state.registry, plan);
+    const paLibraryPath = await plugin.paLibrary?.checkGloveMigration(plan);
     const journal = { version: 1, previousConfig: plan.previousConfig, config: plan.config, renames: plan.renames, ordinaryChanges: plan.ordinaryChanges };
+    if (paLibraryPath) journal.paLibraryPath = paLibraryPath;
     await persistGlovePatch(plugin, { ...bridgeConfig(plan), gloveMigration: journal });
     return finish(journal);
   });
@@ -5976,35 +6276,51 @@ function renderGloveSettingsEditor(parent4, plugin, { rows = [] } = {}) {
     root.createEl("p", { text: `Glove settings need correction: ${error2.message}`, cls: "cst-warning" });
     return root;
   }
-  const controls = [];
+  const controls = /* @__PURE__ */ new Set();
   const input = (parentEl, value, name) => {
     const field = parentEl.createEl("input", { type: "text", attr: { "aria-label": name } });
     field.value = value;
-    field.onkeydown = exitSingleLineOnEnter;
-    controls.push(field);
+    bindFieldExit(field);
+    controls.add(field);
     return field;
   };
+  root.createEl("h3", { text: "Gloves and gowns" });
   const table = root.createEl("table", { cls: "cst-table" });
-  const summary = (name, value) => {
-    const row = table.createEl("tr");
+  const developer = table.createEl("tbody"), ordinary = table.createEl("tbody");
+  const summary = (name, value, group = ordinary) => {
+    const row = group.createEl("tr");
     row.createEl("th", { text: name });
     return row.createEl("td", { text: value });
   };
-  for (const [name, value] of rows) summary(name, String(value));
   const gown = summary("Default gown", "").createEl("select", { attr: { "aria-label": "Default gown" } });
   for (const value of GOWNS) gown.createEl("option", { value, text: value });
   gown.value = draft.defaultGown;
   gown.onchange = () => {
     draft.defaultGown = gown.value;
   };
-  controls.push(gown);
+  controls.add(gown);
   let debounce;
-  if (own2(draft, "verificationDebounceSeconds")) {
-    debounce = input(summary("Verification debounce (seconds)", ""), draft.verificationDebounceSeconds, "Verification debounce (seconds)");
+  const renderDeveloper = (enabled) => {
+    developer.empty();
+    if (debounce) {
+      controls.delete(debounce);
+      debounce.oninput = null;
+      debounce = null;
+    }
+    delete draft.verificationDebounceSeconds;
+    if (!enabled) return;
+    for (const [name, value] of typeof rows === "function" ? rows() : rows) summary(name, String(value), developer);
+    baseline.verificationDebounceMs = plugin.settings.verificationDebounceMs ?? 45e3;
+    draft.verificationDebounceSeconds = String(baseline.verificationDebounceMs / 1e3);
+    const label = "Verification debounce (seconds)";
+    debounce = input(summary(label, "", developer), draft.verificationDebounceSeconds, label);
+    debounce.disabled = !!plugin.settings.gloveMigration || !!root.gloveSaveBusy;
     debounce.oninput = () => {
       draft.verificationDebounceSeconds = debounce.value;
     };
-  }
+  };
+  if (plugin.adminWorkspace?.watchMode) plugin.adminWorkspace.watchMode(root, renderDeveloper);
+  else renderDeveloper(plugin.settings.developerMode === true);
   const sizeCell = summary("Glove sizes", "");
   const sizes = input(sizeCell, draft.gloveSizes, "Glove sizes");
   sizes.oninput = () => {
@@ -6012,10 +6328,12 @@ function renderGloveSettingsEditor(parent4, plugin, { rows = [] } = {}) {
   };
   const typeSummary = summary("Glove types", gloveHelpText(baseline).legend);
   typeSummary.setAttribute("aria-readonly", "true");
-  root.createEl("p", { text: "Edit type codes and labels below. X is reserved for quantities. Unknown is always available. Changes apply only when you select Save.", cls: "cst-muted" });
+  root.createEl("p", { text: "Pair each code with a label. X is reserved for quantities. Unknown is always available. Select Save to apply changes.", cls: "cst-muted" });
   const editor = root.createDiv({ cls: "cst-glove-type-editor" });
+  const typeControls = [];
   const renderTypes = () => {
     editor.empty();
+    for (const stale3 of typeControls.splice(0)) controls.delete(stale3);
     for (const row of draft.gloveTypes) {
       const line = editor.createDiv({ cls: "cst-modal-grid" });
       const code = input(line, row.code, "Glove type code");
@@ -6027,7 +6345,8 @@ function renderGloveSettingsEditor(parent4, plugin, { rows = [] } = {}) {
         row.label = label.value;
       };
       const remove = line.createEl("button", { text: "Remove type" });
-      controls.push(remove);
+      controls.add(remove);
+      typeControls.push(code, label, remove);
       remove.onclick = () => {
         draft.gloveTypes.splice(draft.gloveTypes.indexOf(row), 1);
         renderTypes();
@@ -6036,14 +6355,14 @@ function renderGloveSettingsEditor(parent4, plugin, { rows = [] } = {}) {
   };
   renderTypes();
   const add = root.createEl("button", { text: "Add label" });
-  controls.push(add);
+  controls.add(add);
   add.onclick = () => {
     draft.gloveTypes.push({ originalCode: null, code: "", label: "", aliases: [] });
     renderTypes();
   };
   const error = root.createEl("p", { cls: "cst-warning", attr: { role: "alert", "aria-live": "polite" } });
   const save = root.createEl("button", { text: "Save", cls: "mod-cta" });
-  controls.push(save);
+  controls.add(save);
   const retry = root.createEl("button", { text: "Retry glove update" });
   const updatePending = () => {
     retry.hidden = !plugin.settings.gloveMigration;
@@ -6057,6 +6376,7 @@ function renderGloveSettingsEditor(parent4, plugin, { rows = [] } = {}) {
     for (const control of controls) control.disabled = true;
     retry.disabled = true;
     error.setText("");
+    error.className = "cst-warning";
     try {
       const saved = await action();
       baseline = { ...saved, ...normalizeGloveConfig(saved) };
@@ -6067,6 +6387,7 @@ function renderGloveSettingsEditor(parent4, plugin, { rows = [] } = {}) {
       typeSummary.setText(gloveHelpText(baseline).legend);
       renderTypes();
       error.setText("Settings saved.");
+      error.className = "cst-success";
     } catch (failure) {
       error.setText(`${failure.message || failure}${plugin.settings.gloveMigration ? " The compatible settings were retained. Select Retry glove update to finish." : ""}`);
     } finally {
@@ -6146,10 +6467,10 @@ function canonicalJson(value) {
       requirePackage(plainObject(item), "expected plain JSON data");
       const keys = Object.keys(item).sort();
       requirePackage(keys.length === Reflect.ownKeys(item).length, "expected enumerable JSON keys");
-      result = `{${keys.map((key4) => {
-        const descriptor = Object.getOwnPropertyDescriptor(item, key4);
+      result = `{${keys.map((key5) => {
+        const descriptor = Object.getOwnPropertyDescriptor(item, key5);
         requirePackage(Object.hasOwn(descriptor, "value"), "accessor in JSON data");
-        return `${jsonString(key4)}:${serialize(descriptor.value, depth + 1)}`;
+        return `${jsonString(key5)}:${serialize(descriptor.value, depth + 1)}`;
       }).join(",")}}`;
     }
     ancestors.delete(item);
@@ -6340,9 +6661,9 @@ function imageHeaderMatches(path, bytes2) {
   if (extension === "jpg" || extension === "jpeg") {
     return bytes2[0] === 255 && bytes2[1] === 216 && bytes2[2] === 255;
   }
-  const header2 = String.fromCharCode(...bytes2.subarray(0, 12));
-  if (extension === "gif") return header2.startsWith("GIF87a") || header2.startsWith("GIF89a");
-  return header2.startsWith("RIFF") && header2.slice(8) === "WEBP";
+  const header3 = String.fromCharCode(...bytes2.subarray(0, 12));
+  if (extension === "gif") return header3.startsWith("GIF87a") || header3.startsWith("GIF89a");
+  return header3.startsWith("RIFF") && header3.slice(8) === "WEBP";
 }
 function jsonBytes(value) {
   return encode(canonicalJson(value));
@@ -6378,12 +6699,12 @@ function compareKeys([left], [right]) {
 function validId(id2) {
   return typeof id2 === "string" && id2.length > 0 && id2.length <= 256 && !/[\u0000-\u001f\u007f]/u.test(id2);
 }
-function checkLinks(records, ids) {
-  const specialties = ids.get("specialties");
-  const documents = ids.get("documents");
-  const templates = ids.get("templates");
-  const assets = ids.get("assets");
-  const cases = ids.get("cases");
+function checkLinks(records, ids2) {
+  const specialties = ids2.get("specialties");
+  const documents = ids2.get("documents");
+  const templates = ids2.get("templates");
+  const assets = ids2.get("assets");
+  const cases = ids2.get("cases");
   const surgeonSpecialties = /* @__PURE__ */ new Map();
   function hasDocument(id2, kind) {
     const document2 = documents.get(id2);
@@ -6435,7 +6756,7 @@ function checkLinks(records, ids) {
   }
 }
 function checkRecords(records, files) {
-  const ids = /* @__PURE__ */ new Map();
+  const ids2 = /* @__PURE__ */ new Map();
   const fingerprints = [];
   requirePackage(plainObject(records.report), "expected a report object");
   for (const kind of RECORD_KINDS) {
@@ -6450,9 +6771,9 @@ function checkRecords(records, files) {
       requirePackage(isHash(fingerprint), `invalid ${kind} record fingerprint`);
       fingerprints.push([kind, id2, fingerprint]);
     }
-    ids.set(kind, index);
+    ids2.set(kind, index);
   }
-  checkLinks(records, ids);
+  checkLinks(records, ids2);
   const payloadPaths = /* @__PURE__ */ new Set();
   for (const document2 of records.documents) {
     requirePackage(contentId(document2.path) === document2.id, "invalid document path");
@@ -6472,14 +6793,14 @@ function checkOmissions(records, files) {
   const rows = records.report.omittedAttachments ?? [];
   requirePackage(Array.isArray(rows), "invalid attachment omission report");
   const omitted = /* @__PURE__ */ new Set();
-  const key4 = (sourcePath, link) => canonicalJson([sourcePath, link.start, link.end, link.target]);
+  const key5 = (sourcePath, link) => canonicalJson([sourcePath, link.start, link.end, link.target]);
   for (const document2 of records.documents) {
     const links = (document2.attachments ?? []).filter((link) => link.status === "omitted");
     if (!links.length) continue;
     const originalLength = decode(files.get(document2.path)).length;
     for (const link of links) {
       requirePackage(typeof document2.sourcePath === "string" && !!document2.sourcePath && Number.isSafeInteger(link.start) && Number.isSafeInteger(link.end) && link.start >= 0 && link.end > link.start && link.end <= originalLength && typeof link.target === "string" && link.target.length <= 1024 && link.assetId === null, "invalid omitted attachment reference");
-      const id2 = key4(document2.sourcePath, link);
+      const id2 = key5(document2.sourcePath, link);
       requirePackage(!omitted.has(id2), "duplicate omitted attachment reference");
       omitted.add(id2);
     }
@@ -6489,7 +6810,7 @@ function checkOmissions(records, files) {
       plainObject(row) && typeof row.sourcePath === "string" && omissionReasons.has(row.reason) && typeof row.message === "string",
       "invalid attachment omission"
     );
-    requirePackage(omitted.delete(key4(row.sourcePath, row)), "unmatched or duplicate attachment omission");
+    requirePackage(omitted.delete(key5(row.sourcePath, row)), "unmatched or duplicate attachment omission");
   }
   requirePackage(omitted.size === 0, "omitted attachment missing from export report");
   return rows;
@@ -6605,7 +6926,7 @@ async function validateLibraryPackage(bytes2) {
   requirePackage(equalBytes2(archive.get(MANIFEST_HASH_PATH), encode(await sha256(manifestBytes))), "manifest SHA-256 mismatch");
   const manifest = readJson(manifestBytes, MANIFEST_PATH);
   requirePackage(
-    plainObject(manifest) && Object.entries(MANIFEST_PROFILE).every(([key4, value]) => manifest[key4] === value),
+    plainObject(manifest) && Object.entries(MANIFEST_PROFILE).every(([key5, value]) => manifest[key5] === value),
     "unsupported manifest format, version, or policy"
   );
   const features = manifest.requiredFeatures;
@@ -6665,9 +6986,9 @@ function safePath2(path) {
 function getImageType(bytes2) {
   if ([137, 80, 78, 71, 13, 10, 26, 10].every((value, i) => bytes2[i] === value)) return "png";
   if (bytes2[0] === 255 && bytes2[1] === 216 && bytes2[2] === 255) return "jpg";
-  const header2 = String.fromCharCode(...bytes2.subarray(0, 12));
-  if (header2.startsWith("GIF87a") || header2.startsWith("GIF89a")) return "gif";
-  if (header2.startsWith("RIFF") && header2.slice(8) === "WEBP") return "webp";
+  const header3 = String.fromCharCode(...bytes2.subarray(0, 12));
+  if (header3.startsWith("GIF87a") || header3.startsWith("GIF89a")) return "gif";
+  if (header3.startsWith("RIFF") && header3.slice(8) === "WEBP") return "webp";
   return "";
 }
 function semanticMetadata(frontmatter) {
@@ -6681,10 +7002,10 @@ function semanticMetadata(frontmatter) {
     }
     if (value instanceof Date) return value.toISOString();
     if (Array.isArray(value)) return value.map((item) => copy(item, depth + 1));
-    if (object2(value)) return Object.fromEntries(Object.entries(value).map(([key4, item]) => [key4, copy(item, depth + 1)]));
+    if (object2(value)) return Object.fromEntries(Object.entries(value).map(([key5, item]) => [key5, copy(item, depth + 1)]));
     return value;
   }
-  return copy(Object.fromEntries(Object.entries(frontmatter).filter(([key4]) => !ignored.test(key4))), 0);
+  return copy(Object.fromEntries(Object.entries(frontmatter).filter(([key5]) => !ignored.test(key5))), 0);
 }
 function scanMarkdown(text2, countSpan) {
   const fm = /^\uFEFF?---[ \t]*(?:\r\n|\n|\r)(?:[\s\S]*?(?:\r\n|\n|\r))?(?:---|\.\.\.)[ \t]*(?:\r\n|\n|\r|$)/.exec(text2);
@@ -6721,12 +7042,12 @@ function scanMarkdown(text2, countSpan) {
       if (marker && !indentedCode) listIndents.push(indent + marker[0].length);
     }
     if (!comment) {
-      const heading = /^ {0,3}(#{1,6})(?:[ \t]+(.*)|$)/.exec(bare);
-      if (heading) {
+      const heading2 = /^ {0,3}(#{1,6})(?:[ \t]+(.*)|$)/.exec(bare);
+      if (heading2) {
         countSpan();
         headings.push({
-          level: heading[1].length,
-          heading: (heading[2] || "").replace(/[ \t]+#+[ \t]*$/, "").trim(),
+          level: heading2[1].length,
+          heading: (heading2[2] || "").replace(/[ \t]+#+[ \t]*$/, "").trim(),
           start: from,
           bodyStart: to
         });
@@ -6760,7 +7081,7 @@ function scanMarkdown(text2, countSpan) {
     start,
     fences,
     mask,
-    sections: headings.map((heading, i) => ({ ...heading, end: headings[i + 1]?.start ?? text2.length })),
+    sections: headings.map((heading2, i) => ({ ...heading2, end: headings[i + 1]?.start ?? text2.length })),
     preamble: { start, end: headings[0]?.start ?? text2.length }
   };
 }
@@ -6783,8 +7104,8 @@ function markdownLinks(text2, scan, add) {
     return raw.startsWith("<") ? /^<([^<>]*)>(?:\s|$)/.exec(raw)?.[1] : raw.replace(/[ \t]+(?:"[^"]*"|'[^']*'|\([^()]*\))[ \t]*$/, "");
   };
   for (const match of visible.matchAll(/^ {0,3}\[([^\]\r\n]+)\]:[ \t]*(.+)$/gm)) {
-    const key4 = labelKey(match[1]);
-    if (!definitions.has(key4)) definitions.set(key4, destination(match[2]));
+    const key5 = labelKey(match[1]);
+    if (!definitions.has(key5)) definitions.set(key5, destination(match[2]));
   }
   const links = /(!?)\[\[([^\[\]\r\n]+)\]\]|(!?)\[([^\[\]\r\n]*)\](?!:)(\(|\[([^\[\]\r\n]*)\])?|<(img|audio|video|iframe|object|embed|picture|source)\b[^<>\r\n]*>/gi;
   let lastConsumed = 0;
@@ -6927,10 +7248,10 @@ async function collectLibrarySnapshot(plugin, deps, { identify, signal, progress
       if (!safePath2(path) || isProtected(path) || item && (item.path !== path || lookup(path) !== item)) {
         stop(`Unsafe or inconsistent library path "${path}". Verify its location before exporting.`, path, "unsafe-path");
       }
-      const key4 = fold2(path);
-      if (paths.has(key4)) stop(`Library paths "${paths.get(key4)}" and "${path}" conflict across devices. Resolve the names before exporting.`, path, "path-collision");
+      const key5 = fold2(path);
+      if (paths.has(key5)) stop(`Library paths "${paths.get(key5)}" and "${path}" conflict across devices. Resolve the names before exporting.`, path, "path-collision");
       if (entries2.size >= MAX_ENTRIES2) stop("Library scope exceeds the 10,000-entry limit. Reduce its inventory and retry.", path, "entry-limit");
-      paths.set(key4, path);
+      paths.set(key5, path);
       entries2.set(path, { path, item, role, stamp: isFile(item) ? stamp2(item.stat) : "", size: item?.stat?.size });
     }
     function walk(root, role, required = false) {
@@ -7000,7 +7321,7 @@ async function collectLibrarySnapshot(plugin, deps, { identify, signal, progress
     } catch (error) {
       stop(`Could not verify the size of "${entry.path}". Wait for Sync and retry.`, entry.path, "read-failed", error);
     }
-    if (!live || live.type && live.type !== "file" || live.size !== entry.size || ["mtime", "ctime"].some((key4) => entry.item.stat?.[key4] != null && live[key4] !== entry.item.stat[key4])) changed2(entry.path);
+    if (!live || live.type && live.type !== "file" || live.size !== entry.size || ["mtime", "ctime"].some((key5) => entry.item.stat?.[key5] != null && live[key5] !== entry.item.stat[key5])) changed2(entry.path);
     assertItem(entry);
   }
   function reserve(entry) {
@@ -7058,20 +7379,20 @@ async function collectLibrarySnapshot(plugin, deps, { identify, signal, progress
       stop(`Review "${entry.path}" before exporting. ${error.message}`, entry.path, "invalid-" + role, error);
     }
   }
-  const ids = /* @__PURE__ */ new Set(), sources = /* @__PURE__ */ new Set();
-  async function entity(kind, key4, sourceId, fingerprint) {
+  const ids2 = /* @__PURE__ */ new Set(), sources = /* @__PURE__ */ new Set();
+  async function entity(kind, key5, sourceId, fingerprint) {
     active();
     if (sourceId) {
       const claim = canonicalJson([kind, sourceId]);
-      if (sources.has(claim)) stop(`Duplicate ${kind} source identity at "${key4}". Resolve the duplicate in CST Notes before exporting.`, key4, "duplicate-source-id");
+      if (sources.has(claim)) stop(`Duplicate ${kind} source identity at "${key5}". Resolve the duplicate in CST Notes before exporting.`, key5, "duplicate-source-id");
       sources.add(claim);
     }
-    const id2 = await identify(kind, key4, sourceId, fingerprint);
+    const id2 = await identify(kind, key5, sourceId, fingerprint);
     active();
-    if (typeof id2 !== "string" || !safeId.test(id2) || windowsDevice.test(id2) || ids.has(fold2(id2))) {
-      stop(`The ${kind} at "${key4}" has an unsafe or duplicate package identity. Review the library identity record.`, key4, "invalid-identity");
+    if (typeof id2 !== "string" || !safeId.test(id2) || windowsDevice.test(id2) || ids2.has(fold2(id2))) {
+      stop(`The ${kind} at "${key5}" has an unsafe or duplicate package identity. Review the library identity record.`, key5, "invalid-identity");
     }
-    ids.add(fold2(id2));
+    ids2.add(fold2(id2));
     return id2;
   }
   const noteRoles = ["case", "template", "reference", "specialty-note", "supplemental"];
@@ -7122,15 +7443,15 @@ async function collectLibrarySnapshot(plugin, deps, { identify, signal, progress
   if (surgeons.length && !registry) stop("The surgeon registry is missing. Wait for Sync or repair CST Notes before exporting.", scope.registry, "missing-registry");
   const registryRows = /* @__PURE__ */ new Map();
   for (const entry of surgeons) {
-    const key4 = plugin.surgeonKey(leaf2(parent3(entry.path)), leaf2(entry.path));
-    if (registryRows.has(key4) || !Object.hasOwn(registry, key4) || !object2(registry[key4])) {
+    const key5 = plugin.surgeonKey(leaf2(parent3(entry.path)), leaf2(entry.path));
+    if (registryRows.has(key5) || !Object.hasOwn(registry, key5) || !object2(registry[key5])) {
       stop(`The surgeon folder "${entry.path}" does not have one matching registry record. Verify Sync or repair the registry before exporting.`, entry.path, "registry-mismatch");
     }
-    const row = registry[key4];
+    const row = registry[key5];
     const sourceId = sourceIdOf(row.cst_id) || sourceIdOf(row.id);
-    registryRows.set(key4, { entry, row, sourceId });
+    registryRows.set(key5, { entry, row, sourceId });
   }
-  if (Object.keys(registry ?? {}).some((key4) => !registryRows.has(key4))) {
+  if (Object.keys(registry ?? {}).some((key5) => !registryRows.has(key5))) {
     stop("The surgeon registry contains a record without a matching managed folder. Verify Sync or repair the registry before exporting.", scope.registry, "registry-mismatch");
   }
   for (const entry of entries) {
@@ -7140,10 +7461,10 @@ async function collectLibrarySnapshot(plugin, deps, { identify, signal, progress
   const stem = (path) => leaf2(path).replace(/\.[^.]+$/, "");
   const allowedImagePath = (path) => safePath2(path) && !isProtected(path) && !path.split("/").some((part) => part.startsWith("."));
   const inManagedRoot = (path) => [scope.content, scope.backend, scope.images].some((root) => within3(fold2(path), fold2(root)));
-  function index(map, key4, entry) {
-    const list = map.get(key4) ?? [];
+  function index(map, key5, entry) {
+    const list = map.get(key5) ?? [];
     list.push(entry);
-    map.set(key4, list);
+    map.set(key5, list);
   }
   for (const entry of entries) {
     if (entry.role !== "attachment" && !noteRoles.includes(entry.role)) continue;
@@ -7181,8 +7502,8 @@ async function collectLibrarySnapshot(plugin, deps, { identify, signal, progress
   }
   const shortWikiTargets = /* @__PURE__ */ new Set();
   function shortWikiIndex() {
-    const names = /* @__PURE__ */ new Map(), stems = /* @__PURE__ */ new Map(), resolutions = /* @__PURE__ */ new Map();
-    if (!shortWikiTargets.size || typeof vault.getFiles !== "function") return { names, stems, resolutions };
+    const names2 = /* @__PURE__ */ new Map(), stems = /* @__PURE__ */ new Map(), resolutions = /* @__PURE__ */ new Map();
+    if (!shortWikiTargets.size || typeof vault.getFiles !== "function") return { names: names2, stems, resolutions };
     let candidates = 0;
     for (const item of vault.getFiles()) {
       const path = item?.path;
@@ -7194,10 +7515,10 @@ async function collectLibrarySnapshot(plugin, deps, { identify, signal, progress
       if (!isFile(item) || lookup(path) !== item || scoped && scoped.item !== item) changed2(path);
       if (++candidates > MAX_ENTRIES2) stop("Image lookup exceeds the 10,000-candidate limit. Use more specific links.", scope.content, "entry-limit");
       const entry = scoped ?? imageEntry(path, item);
-      if (shortWikiTargets.has(name)) index(names, name, entry);
+      if (shortWikiTargets.has(name)) index(names2, name, entry);
       if (shortWikiTargets.has(short)) index(stems, short, entry);
     }
-    return { names, stems, resolutions };
+    return { names: names2, stems, resolutions };
   }
   function resolve(link, path, shortWiki2) {
     const parsed = link.parsed;
@@ -7210,8 +7531,8 @@ async function collectLibrarySnapshot(plugin, deps, { identify, signal, progress
         pieces.pop();
       } else if (segment !== ".") pieces.push(segment);
     }
-    const relative = pieces.join("/");
-    if (!safePath2(relative)) return { status: "unsupported", detail: "The image link has an unsafe path." };
+    const relative2 = pieces.join("/");
+    if (!safePath2(relative2)) return { status: "unsupported", detail: "The image link has an unsafe path." };
     const rootRelative = target.replace(/^\//, "");
     const explicit = /^\.{1,2}\//.test(target);
     const rooted = target.startsWith("/");
@@ -7219,7 +7540,7 @@ async function collectLibrarySnapshot(plugin, deps, { identify, signal, progress
     if (shortKey !== null && shortWiki2.resolutions.has(shortKey)) return shortWiki2.resolutions.get(shortKey);
     let matches;
     if (target.includes("/")) {
-      const paths = rooted ? [rootRelative] : [relative];
+      const paths = rooted ? [rootRelative] : [relative2];
       if (!explicit && !rooted && link.syntax === "wiki") paths.push(rootRelative);
       matches = paths.map(exactImage).filter(Boolean);
       if (!explicit && !rooted && link.syntax !== "wiki") {
@@ -7241,7 +7562,7 @@ async function collectLibrarySnapshot(plugin, deps, { identify, signal, progress
       matches = [...byName.get(shortKey) ?? [], ...shortWiki2.names.get(shortKey) ?? []];
       if (!matches.length) matches = [...byStem.get(shortKey) ?? [], ...shortWiki2.stems.get(shortKey) ?? []];
     } else {
-      const local = exactImage(relative);
+      const local = exactImage(relative2);
       matches = local ? [local] : byName.get(fold2(target)) ?? [];
     }
     matches = [...new Map(matches.map((entry) => [entry.path, entry])).values()].sort((a, b) => ordered(a.path, b.path));
@@ -7419,10 +7740,10 @@ async function collectLibrarySnapshot(plugin, deps, { identify, signal, progress
     }
     const profile = { gloves, glovesRaw, gloveParseStatus, gown: textOf(row.gown) || "Unknown", music: textOf(row.music || row.music_preferences) };
     const aliases = strings(row.aliases);
-    const key4 = sourceId ? "source:" + sourceId : "path:" + entry.path;
-    const group = surgeonGroups.get(key4) ?? { sourceId, entries: [] };
+    const key5 = sourceId ? "source:" + sourceId : "path:" + entry.path;
+    const group = surgeonGroups.get(key5) ?? { sourceId, entries: [] };
     group.entries.push({ path: entry.path, association: { specialtyId: specialty.id, name, aliases, profile } });
-    surgeonGroups.set(key4, group);
+    surgeonGroups.set(key5, group);
   }
   const gloveConfigHash = await digest(gloveConfig);
   for (const { sourceId, entries: group } of surgeonGroups.values()) {
@@ -7499,8 +7820,8 @@ async function collectLibrarySnapshot(plugin, deps, { identify, signal, progress
         let template;
         if (currentName === "Example") template = templateAt.get(scope.example);
         else if (currentName && !/[\\/]/.test(currentName)) {
-          const relative = /^Spine-(Cervical|Lumbar|Thoracic)$/.test(currentName) ? "Spine/" + currentName.slice(6) : currentName.endsWith("-Default") ? "_Default" : currentName;
-          template = templateAt.get(`${scope.templates}/${relative}.md`);
+          const relative2 = /^Spine-(Cervical|Lumbar|Thoracic)$/.test(currentName) ? "Spine/" + currentName.slice(6) : currentName.endsWith("-Default") ? "_Default" : currentName;
+          template = templateAt.get(`${scope.templates}/${relative2}.md`);
         }
         const createdTemplate = created.name ? created : null;
         const currentTemplate = currentName ? {
@@ -7546,8 +7867,8 @@ async function collectLibrarySnapshot(plugin, deps, { identify, signal, progress
     const fields = { key: entry.key, kind: entry.kind, label: entry.label, section: entry.section, hidden: hidden.has(entry.key) };
     const fingerprint = await digest(fields);
     const sourceId = await digest(entry.key);
-    const key4 = scope.resources + "#" + sourceId;
-    const id2 = await entity("resource", key4, sourceId, fingerprint);
+    const key5 = scope.resources + "#" + sourceId;
+    const id2 = await entity("resource", key5, sourceId, fingerprint);
     const sources2 = [];
     for (const source of entry.sources) {
       const record = caseAt.get(source.path);
@@ -7614,7 +7935,7 @@ var footer = "\n```\n";
 var version = 1;
 var uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 var safeId2 = /^[a-z][a-z0-9-]{0,95}$/;
-var keyOf = (kind, key4) => JSON.stringify([kind, key4]);
+var keyOf = (kind, key5) => JSON.stringify([kind, key5]);
 function encodeIdentity(ledger) {
   return header + canonicalJson(ledger) + footer;
 }
@@ -7628,25 +7949,25 @@ function decodeIdentity(text2) {
     throw new Error("Unsupported portability identity record. Restore the previous record before exporting.");
   }
   const paths = /* @__PURE__ */ new Set();
-  const ids = /* @__PURE__ */ new Map();
+  const ids2 = /* @__PURE__ */ new Map();
   for (const entry of ledger.entries) {
     if (!entry || typeof entry.kind !== "string" || !/^[a-z][a-z-]{0,31}$/.test(entry.kind) || typeof entry.key !== "string" || !entry.key || entry.key.length > 1024 || typeof entry.sourceId !== "string" || entry.sourceId.length > 512 || typeof entry.evidence !== "string" || entry.evidence.length > 512 || typeof entry.id !== "string" || !safeId2.test(entry.id) || paths.has(keyOf(entry.kind, entry.key))) {
       throw new Error("The portability identity record contains an invalid or duplicate mapping.");
     }
-    const previous = ids.get(entry.id);
+    const previous = ids2.get(entry.id);
     if (previous && (previous.kind !== entry.kind || !entry.sourceId || previous.sourceId !== entry.sourceId)) {
       throw new Error("The portability identity record has conflicting identities.");
     }
     paths.add(keyOf(entry.kind, entry.key));
-    ids.set(entry.id, entry);
+    ids2.set(entry.id, entry);
   }
   return ledger;
 }
 var IdentityReview = class extends Error {
-  constructor(kind, key4, candidates) {
-    super("Review the export identity for " + key4 + ".");
+  constructor(kind, key5, candidates) {
+    super("Review the export identity for " + key5 + ".");
     this.kind = kind;
-    this.key = key4;
+    this.key = key5;
     this.candidates = candidates;
   }
 };
@@ -7654,11 +7975,11 @@ function createIdentityDraft(ledger, { exists, renames = /* @__PURE__ */ new Map
   const entries = new Map(ledger.entries.map((entry) => [keyOf(entry.kind, entry.key), { ...entry }]));
   const previous = [...entries.values()];
   const used = /* @__PURE__ */ new Set();
-  async function identify(kind, key4, sourceId = "", evidence = "") {
-    if (!/^[a-z][a-z-]{0,31}$/.test(kind) || typeof key4 !== "string" || !key4 || key4.length > 1024 || typeof sourceId !== "string" || sourceId.length > 512 || typeof evidence !== "string" || evidence.length > 512) {
-      throw new Error("Invalid source identity for " + key4 + ".");
+  async function identify(kind, key5, sourceId = "", evidence = "") {
+    if (!/^[a-z][a-z-]{0,31}$/.test(kind) || typeof key5 !== "string" || !key5 || key5.length > 1024 || typeof sourceId !== "string" || sourceId.length > 512 || typeof evidence !== "string" || evidence.length > 512) {
+      throw new Error("Invalid source identity for " + key5 + ".");
     }
-    const slot = keyOf(kind, key4);
+    const slot = keyOf(kind, key5);
     const exact = entries.get(slot);
     const compatible = (entry) => !sourceId || !entry.sourceId || sourceId === entry.sourceId;
     let match = exact && compatible(exact) ? exact : null;
@@ -7666,22 +7987,22 @@ function createIdentityDraft(ledger, { exists, renames = /* @__PURE__ */ new Map
       match = previous.find((entry) => entry.kind === kind && entry.sourceId === sourceId) || null;
     }
     if (!match) {
-      const original = renames.get(key4);
+      const original = renames.get(key5);
       const renamed = original && entries.get(keyOf(kind, original));
       if (renamed && compatible(renamed) && !exists(renamed.key)) match = renamed;
     }
     if (!match) {
       const candidates = previous.filter((entry) => entry.kind === kind && !entry.sourceId && !used.has(entry.id) && !exists(entry.key) && entries.has(keyOf(kind, entry.key)));
       const choice = choices.get(slot);
-      if (candidates.length && choice === void 0) throw new IdentityReview(kind, key4, candidates);
+      if (candidates.length && choice === void 0) throw new IdentityReview(kind, key5, candidates);
       if (choice && choice !== "new") {
         match = candidates.find((entry) => entry.id === choice);
-        if (!match) throw new IdentityReview(kind, key4, candidates);
+        if (!match) throw new IdentityReview(kind, key5, candidates);
       }
     }
     const stable = match?.id || kind + "-" + (sourceId ? await sha256(new TextEncoder().encode(canonicalJson([ledger.libraryId, kind, sourceId]))) : globalThis.crypto.randomUUID());
-    if (match && match.key !== key4 && !exists(match.key)) entries.delete(keyOf(kind, match.key));
-    entries.set(slot, { kind, key: key4, id: stable, sourceId: sourceId || match?.sourceId || "", evidence });
+    if (match && match.key !== key5 && !exists(match.key)) entries.delete(keyOf(kind, match.key));
+    entries.set(slot, { kind, key: key5, id: stable, sourceId: sourceId || match?.sourceId || "", evidence });
     used.add(stable);
     return stable;
   }
@@ -7693,8 +8014,8 @@ function createIdentityDraft(ledger, { exists, renames = /* @__PURE__ */ new Map
     }
   };
 }
-function identityChoiceKey(kind, key4) {
-  return keyOf(kind, key4);
+function identityChoiceKey(kind, key5) {
+  return keyOf(kind, key5);
 }
 function newIdentity() {
   return { version, libraryId: globalThis.crypto.randomUUID(), entries: [] };
@@ -7872,12 +8193,12 @@ function createLibraryResourceRecovery(plugin, deps) {
     }
   }
   async function scanBackups(scope, check) {
-    const base = lookup(scope.backups);
-    if (base && !(base instanceof TFolder2)) throw new Error("The resource backup folder is occupied by a file.");
+    const base2 = lookup(scope.backups);
+    if (base2 && !(base2 instanceof TFolder2)) throw new Error("The resource backup folder is occupied by a file.");
     const choices = [];
     let rejected = 0;
     const folders = [];
-    for (const folder of [...base?.children || []]) {
+    for (const folder of [...base2?.children || []]) {
       check();
       const path = folder.path;
       if (!(folder instanceof TFolder2) || !path.startsWith(scope.backups + "/") || !/^[A-Za-z0-9_-]{1,100}$/.test(path.slice(scope.backups.length + 1))) continue;
@@ -7930,8 +8251,8 @@ function createLibraryResourceRecovery(plugin, deps) {
       if (choices.length === backupChoiceLimit) break;
     }
     check();
-    if (lookup(scope.backups) !== base) throw stale();
-    return { base, choices, rejected };
+    if (lookup(scope.backups) !== base2) throw stale();
+    return { base: base2, choices, rejected };
   }
   function sameBackups(first, second) {
     return first.base === second.base && first.rejected === second.rejected && first.choices.length === second.choices.length && first.choices.every((item, index) => {
@@ -8443,9 +8764,9 @@ function createLibraryPortability(plugin, deps) {
         assertActive();
       }
       await commitIdentity(plan.basis, plan.ledger);
-      for (const { key: key4 } of plan.ledger.entries) {
-        const move = renames.get(key4);
-        if (move && plan.observed?.get(key4) === move.from && lookup(key4) === move.item) renames.delete(key4);
+      for (const { key: key5 } of plan.ledger.entries) {
+        const move = renames.get(key5);
+        if (move && plan.observed?.get(key5) === move.from && lookup(key5) === move.item) renames.delete(key5);
       }
       signal.throwIfAborted();
       return {
@@ -8495,7 +8816,7 @@ function installLibraryPortability(plugin, deps) {
     hostEl.empty();
     const el = hostEl.createDiv({ cls: "cst-library-portability" });
     el.createEl("h2", { text: "Export / Data Portability" });
-    el.createEl("p", { text: "Export library for PeriSlate as one offline .cstpack file. Includes active cases, specialties, surgeon preferences, templates, references, and supported assets. Recovery archives and unrelated vault files are outside this export." });
+    el.createEl("p", { text: "Export library for PeriSlate as one offline .cstpack file. Includes active cases, specialties, surgeon preferences, templates, references, and supported assets. The shared PA directory, recovery archives and unrelated vault files stay outside this export." });
     el.createEl("p", { text: "The package is unencrypted. Review your library for patient identifiers and material you are not authorized to share before exporting." });
     const consentLabel = el.createEl("label");
     const consent = consentLabel.createEl("input", { attr: { type: "checkbox" } });
@@ -8527,9 +8848,9 @@ function installLibraryPortability(plugin, deps) {
       const details = result.createEl("details");
       details.createEl("summary", { text: "Export report" });
       const labels = { warnings: "Warnings", errors: "Errors", exclusions: "Excluded items", omittedAttachments: "Images omitted if you continue" };
-      for (const [heading, messages] of Object.entries(report || {})) {
+      for (const [heading2, messages] of Object.entries(report || {})) {
         if (!Array.isArray(messages) || !messages.length) continue;
-        details.createEl("h4", { text: labels[heading] || heading });
+        details.createEl("h4", { text: labels[heading2] || heading2 });
         const list = details.createEl("ul");
         for (const item of messages) {
           list.createEl("li", { text: typeof item === "string" ? item : item.message || item.reason || JSON.stringify(item) });
@@ -8670,7 +8991,7 @@ function installLibraryPortability(plugin, deps) {
       const plan = await service.review({ allowNew: !!newIdentityBox?.checked, choices, signal, progress: () => live() }, deps);
       live();
       const { records, files } = plan.snapshot;
-      const counts = ["specialties", "surgeons", "cases", "templates", "references", "assets"].map((key4) => records[key4].length + " " + key4).join(" · ");
+      const counts = ["specialties", "surgeons", "cases", "templates", "references", "assets"].map((key5) => records[key5].length + " " + key5).join(" · ");
       const bytes2 = [...files.values()].reduce((total, value) => total + value.byteLength, 0) + new TextEncoder().encode(JSON.stringify(records)).byteLength;
       status.setText(counts + " · Estimated " + sizeText(bytes2) + " plus ZIP and integrity metadata.");
       showReport(records.report);
@@ -8688,6 +9009,972 @@ function installLibraryPortability(plugin, deps) {
   };
 }
 
+// src/case-rename.mjs
+init_transfer_core();
+var fold3 = (value) => value.normalize("NFC").toLowerCase();
+var lf = (text2) => text2.replace(/\r\n/g, "\n");
+var conflict3 = (path) => new Error("The library changed during the rename. Wait for Sync, then preview again. " + path);
+function heading(body, before, after) {
+  return body.replace(/^(\s*# )([^\r\n]+)(?=\r?\n|$)/, (line, prefix, title) => title === before ? prefix + after : line);
+}
+function updateSession(plugin, deps, text2, move) {
+  const { from, to, before, after, original, next } = move;
+  const state = plugin.parseMigrationSessionText(text2);
+  const paths = [
+    ...state.order,
+    ...Object.keys(state.status),
+    ...Object.keys(state.working),
+    state.currentPath,
+    state.lastSaved?.path
+  ].filter(Boolean);
+  if (!paths.includes(from)) return text2;
+  if (paths.some((path) => path !== from && fold3(path) === fold3(to))) {
+    throw new Error("The migration queue already uses that case name.");
+  }
+  state.order = state.order.map((path) => path === from ? to : path);
+  for (const map of [state.status, state.working]) {
+    if (Object.hasOwn(map, from)) {
+      map[to] = map[from];
+      delete map[from];
+    }
+  }
+  if (state.currentPath === from) state.currentPath = to;
+  if (state.lastSaved?.path === from) {
+    const last = state.lastSaved;
+    last.path = to;
+    if (last.postCaseHash === deps.shortHash(original)) {
+      last.postCaseHash = deps.shortHash(next);
+      last.caseRename = { before: last.caseRename?.after === before ? last.caseRename.before : before, after };
+    }
+  }
+  const draft = state.working[to];
+  if (draft && original !== next) {
+    const oldBody = plugin.stripFrontmatter(original), newBody = plugin.stripFrontmatter(next);
+    if (draft.sourceBodyHash === deps.shortHash(oldBody)) draft.sourceBodyHash = deps.shortHash(newBody);
+    for (const key5 of ["sourceOriginal", "sourceWorking", "destination", "baseDestination"]) {
+      if (typeof draft[key5] === "string") draft[key5] = heading(draft[key5], before, after);
+    }
+  }
+  state.revision++;
+  return replaceBlock(text2, "cst-migration-state", state);
+}
+function replaceBlock(text2, language, data) {
+  const block = new RegExp("(^`{3}" + language + "[ \\t]*\\r?\\n)([\\s\\S]*?)(?=\\r?\\n`{3}[ \\t]*$)", "gm");
+  if ([...text2.matchAll(block)].length !== 1) throw new Error("Check the managed " + language + " record before renaming.");
+  const newline = text2.includes("\r\n") ? "\r\n" : "\n";
+  return text2.replace(block, (_, prefix) => prefix + JSON.stringify(data, null, 2).replace(/\n/g, newline));
+}
+function updateLedger(text2, { from, to, id: id2 }) {
+  const ledger = decodeIdentity(text2);
+  let changed2 = false;
+  for (const entry of ledger.entries) {
+    if (entry.kind !== "case" && entry.kind !== "document") continue;
+    if (entry.key !== from) {
+      if (fold3(entry.key) === fold3(to)) throw new Error("The export identity record already tracks the destination path.");
+      continue;
+    }
+    if (entry.sourceId && id2 && entry.sourceId !== id2) {
+      continue;
+    }
+    entry.key = to;
+    changed2 = true;
+  }
+  if (!changed2) return text2;
+  const result = encodeIdentity(ledger);
+  decodeIdentity(result);
+  return result;
+}
+async function updateResources(text2, { from, to, id: id2, original, next }) {
+  const { aliases } = decodeResourceIndex(text2);
+  const data = JSON.parse(/^\x60{3}cst-resource-data\r?\n([\s\S]*?)\r?\n\x60{3}[ \t]*$/m.exec(text2)[1]);
+  let changed2 = false;
+  function remap(record, key5) {
+    if (record.path !== from) return false;
+    if (record[key5] === "path:" + from) record[key5] = "path:" + to;
+    else if (!id2 || record[key5] !== "id:" + id2) return false;
+    record.path = to;
+    return changed2 = true;
+  }
+  for (const note of data.notes) {
+    if (!remap(note, "id") || next === original) continue;
+    if (note.fingerprint === await resourceFingerprint(original, aliases)) {
+      note.fingerprint = await resourceFingerprint(next, aliases);
+    }
+  }
+  for (const entry of data.catalog) for (const source of entry.sources) remap(source, "noteId");
+  if (!changed2) return text2;
+  data.revision++;
+  const result = replaceBlock(text2, "cst-resource-data", data);
+  decodeResourceIndex(result);
+  return result;
+}
+function graphLinks(text2, move, parse) {
+  if (!text2.includes(move.from.slice(0, -3))) return text2;
+  const fm = parse(text2);
+  if (fm.generated !== true || !["graph-root", "specialty-node", "surgeon-node"].includes(fm.cst_type)) return text2;
+  return text2.replace(/\[\[([^\[\]#|\r\n]+)(#[^\]\r\n|]*)?(\|[^\]\r\n]*)?\]\]/g, (link, path, anchor, alias) => {
+    const suffix = path === move.from ? ".md" : "";
+    if (path + (suffix ? "" : ".md") !== move.from) return link;
+    return "[[" + move.to.slice(0, -3) + suffix + (anchor || "") + (alias === "|" + move.before ? "|" + move.after : alias || "") + "]]";
+  });
+}
+function recoveryLinks(folder, text2, move) {
+  if (!text2.startsWith("# Attachment recovery")) return text2;
+  const line = (sourcePath) => attachmentRecoveryMarkdown(folder, [{ sourcePath }], {
+    packageId: "",
+    createdAt: "",
+    exists: () => true
+  }).split("\n").find((row) => row.startsWith("- **Case title** "));
+  const before = line(move.from), after = line(move.to);
+  return text2.replace(/^- \*\*Case title\*\* [^\r\n]+/gm, (row) => row === before ? after : row);
+}
+function installCaseRename(plugin, deps) {
+  const { Modal: Modal2, Notice: Notice2, TFile: TFile2, TFolder: TFolder2, parseFrontmatterObject: parse } = deps;
+  const vault = plugin.app.vault;
+  const lookup = (path) => vault.getAbstractFileByPath(path);
+  const pending2 = /* @__PURE__ */ new WeakMap();
+  function checkRoots(plan) {
+    if (plugin.unloading || plugin.settings.resetNeedsReview || plugin.adminWorkspace?.resetNeedsReview || plugin.contentRoot !== plan.content || plugin.p() !== plan.backend || lookup(plan.folderPath) !== plan.folder || plan.folder.path !== plan.folderPath || lookup(plan.backend) !== plan.backendFolder) throw conflict3(plan.folderPath);
+  }
+  function checkSource(plan, moved = false) {
+    checkRoots(plan);
+    const current = moved ? plan.to : plan.from;
+    const vacant = moved ? plan.from : plan.to;
+    plugin.assertVaultFilePath(plan.file, current);
+    if (lookup(vacant) || plan.folder.children.some((child) => child !== plan.file && fold3(child.path) === fold3(plan.to))) {
+      throw new Error("A case or folder already exists at the destination. " + vacant);
+    }
+  }
+  function saved(file, text2) {
+    for (const { view } of plugin.app.workspace.getLeavesOfType?.("markdown") || []) {
+      if (view?.file === file && view.editor?.getValue && lf(view.editor.getValue()) !== lf(text2)) {
+        throw new Error("Save or close the unsaved editor before renaming. " + file.path);
+      }
+    }
+  }
+  async function read(file, path) {
+    plugin.assertVaultFilePath(file, path);
+    const text2 = await vault.read(file);
+    plugin.assertVaultFilePath(file, path);
+    return text2;
+  }
+  function records(plan) {
+    const reports = plugin.p("Admin/Export Reports");
+    const targets = /* @__PURE__ */ new Map([
+      [plugin.surgeonRegistryPath(), (text2) => {
+        const state = plugin.parseSurgeonRegistryText(text2);
+        const profile = state.registry?.surgeons?.[plugin.surgeonKey(plan.specialty, plan.surgeon)];
+        if (state.invalid || !profile || plan.surgeonId && profile.cst_id !== plan.surgeonId) {
+          throw new Error("The case and surgeon registry do not match. Wait for Sync or review this profile.");
+        }
+        return text2;
+      }],
+      [plugin.migrationSessionPath(), (text2) => updateSession(plugin, deps, text2, plan)],
+      [plugin.p("_Data/Resource Library.md"), (text2) => updateResources(text2, plan)],
+      [plugin.p("_Data/Portability Identity.md"), (text2) => updateLedger(text2, plan)]
+    ]);
+    for (const file of plugin.filesWithin(plugin.p("_Graph"), "md")) {
+      targets.set(file.path, (text2) => graphLinks(text2, plan, parse));
+    }
+    for (const file of plugin.filesWithin(reports, "md")) {
+      if (file.path.startsWith(reports + "/Attachment Recovery ")) {
+        targets.set(file.path, (text2) => recoveryLinks(reports, text2, plan));
+      }
+    }
+    return targets;
+  }
+  async function verify(plan, done = false) {
+    checkSource(plan, done);
+    if (records(plan).size !== plan.inputs.length) throw conflict3(plan.backend);
+    for (const record of plan.inputs) {
+      const { file, path: path2 } = record;
+      if ((lookup(path2) || null) !== file) throw conflict3(path2);
+      if (!file) continue;
+      if (await read(file, path2) !== (done ? record.next : record.original)) throw conflict3(path2);
+      if (!done && record.next !== record.original) saved(file, record.original);
+    }
+    const path = done ? plan.to : plan.from;
+    if (await read(plan.file, path) !== (done ? plan.next : plan.original)) throw conflict3(path);
+    if (!done) saved(plan.file, plan.original);
+    checkSource(plan, done);
+  }
+  plugin.renamedCaseText = (text2, before, after) => {
+    const body = plugin.stripFrontmatter(text2);
+    return text2.slice(0, text2.length - body.length) + heading(body, before, after);
+  };
+  plugin.previewCaseRename = async (file, title) => {
+    const ctx = plugin.caseContext(file);
+    if (!ctx || plugin.featureMutationActive) throw new Error("Choose a current case and wait for any pending operation.");
+    const from = file.path;
+    const folderPath = from.slice(0, from.lastIndexOf("/"));
+    const after = transferSegment(deps.validatedPathSegment(title, "Case name"), "Case name");
+    const to = deps.validatePortableVaultPath(folderPath + "/" + after + ".md", "Case path");
+    if (to === from) throw new Error("Enter a different case name.");
+    const plan = {
+      file,
+      from,
+      to,
+      before: file.basename,
+      after,
+      folderPath,
+      folder: lookup(folderPath),
+      specialty: ctx.specialty,
+      surgeon: ctx.surgeon,
+      backend: plugin.p(),
+      backendFolder: lookup(plugin.p()),
+      content: plugin.contentRoot,
+      inputs: []
+    };
+    if (!(plan.folder instanceof TFolder2) || !(plan.backendFolder instanceof TFolder2)) throw conflict3(folderPath);
+    checkSource(plan);
+    if (!await plugin.quickStructureCheck({ quiet: true })) throw new Error("Wait for Sync to finish and check the CST Notes installation.");
+    const original = await read(file, from), fm = parse(original);
+    saved(file, original);
+    if (fm.cst_type && fm.cst_type !== "case" || fm.specialty !== ctx.specialty || fm.surgeon !== ctx.surgeon) {
+      throw new Error("This note does not match its case folder. Review the case metadata first.");
+    }
+    Object.assign(plan, {
+      original,
+      id: fm.cst_id || "",
+      surgeonId: fm.surgeon_id || "",
+      next: plugin.renamedCaseText(original, plan.before, after)
+    });
+    for (const [path, transform] of records(plan)) {
+      const target = lookup(path) || null;
+      if (!target && path === plugin.surgeonRegistryPath()) throw new Error("Surgeon registry unavailable. Wait for Sync.");
+      if (!target) {
+        plan.inputs.push({ path, file: null });
+        continue;
+      }
+      const source = await read(target, path);
+      const next = await transform(source);
+      if (next !== source) saved(target, source);
+      plan.inputs.push({ path, file: target, original: source, next });
+    }
+    checkSource(plan);
+    plan.changes = plan.inputs.filter((row) => row.original !== row.next);
+    const review = Object.freeze({
+      from,
+      to,
+      before: plan.before,
+      after,
+      headingChanged: original !== plan.next,
+      updates: Object.freeze(plan.changes.map((row) => row.path))
+    });
+    pending2.set(review, plan);
+    return review;
+  };
+  async function backup(plan) {
+    const rows = [{ file: plan.file, path: plan.from, original: plan.original }, ...plan.changes];
+    const root = await plugin.snapshotFiles("Rename case", rows.map((row) => row.file));
+    const manifest = root + "/Manifest.md";
+    const text2 = await read(lookup(manifest), manifest);
+    const archived = JSON.parse(/\x60{3}json\r?\n([\s\S]*?)\r?\n\x60{3}/.exec(text2)?.[1] || "null");
+    if (archived?.files?.length !== rows.length) throw conflict3(root);
+    for (const [i, entry] of archived.files.entries()) {
+      if (entry.original_path !== rows[i].path || !/^Files\/[\w.-]+\.md$/.test(entry.backup_file)) throw conflict3(root);
+      const path = root + "/" + entry.backup_file;
+      if (await read(lookup(path), path) !== rows[i].original) throw conflict3(path);
+    }
+    return root;
+  }
+  async function commit(plan) {
+    if (!vault.process || !await plugin.quickStructureCheck({ quiet: true })) {
+      throw new Error("Wait for Sync to finish and check the CST Notes installation.");
+    }
+    await verify(plan);
+    const archive = await backup(plan);
+    await verify(plan);
+    const changed2 = [];
+    try {
+      await plugin.renameVaultItem(plan.file, plan.to, plan.from);
+      const title = { file: plan.file, path: plan.to, original: plan.original, next: plan.next };
+      for (const row of [title, ...plan.changes]) {
+        if (row.original === row.next) continue;
+        const { file, path, original, next } = row;
+        checkSource(plan, true);
+        plugin.assertVaultFilePath(file, path);
+        await vault.process(file, (current) => {
+          checkSource(plan, true);
+          plugin.assertVaultFilePath(file, path);
+          if (current !== original) throw conflict3(path);
+          saved(file, original);
+          changed2.push(row);
+          return next;
+        });
+        if (await read(file, path) !== next) throw conflict3(path);
+      }
+      await verify(plan, true);
+    } catch (error) {
+      const unresolved = [];
+      for (const { file, path, original, next } of changed2.reverse()) {
+        try {
+          const current = await read(file, path);
+          if (current === original) continue;
+          if (current !== next) throw conflict3(path);
+          saved(file, current);
+          await plugin.replaceFileTextExpected(file, next, original, "Rename rollback stopped after a newer edit.", path);
+          if (await read(file, path) !== original) throw conflict3(path);
+        } catch {
+          unresolved.push(path);
+        }
+      }
+      try {
+        if (lookup(plan.to) === plan.file && !lookup(plan.from)) {
+          if (await read(plan.file, plan.to) !== plan.original) throw conflict3(plan.to);
+          await plugin.renameVaultItem(plan.file, plan.from, plan.to);
+        }
+        plugin.assertVaultFilePath(plan.file, plan.from);
+      } catch {
+        unresolved.push(plan.from, plan.to);
+      }
+      const detail = unresolved.length ? "Review these paths after Sync. " + [...new Set(unresolved)].join(", ") : "The original name is in place.";
+      throw new Error((error.message || String(error)) + " " + detail + " Backup saved in " + archive + ".");
+    }
+    return { file: plan.file, backupPath: archive };
+  }
+  plugin.renameCase = async (review) => {
+    const plan = pending2.get(review);
+    if (!plan) throw new Error("Preview the rename again before confirming.");
+    pending2.delete(review);
+    const result = await plugin.withFeatureMutation(() => plugin.serializedAdminMutation(async () => {
+      const committed = await commit(plan);
+      const runtime = plugin.resourceFeatures;
+      if (runtime && plan.changes.some((row) => row.path === plugin.p("_Data/Resource Library.md"))) {
+        const token = runtime.pause("Rename case");
+        await runtime.resume(token, { preserveIndex: true });
+      }
+      return committed;
+    }));
+    for (const doc of plugin.workspaceDocuments()) {
+      for (const link of doc.querySelectorAll?.("[data-cst-case-path]") || []) {
+        if (link.getAttribute("data-cst-case-path") !== plan.from) continue;
+        link.setAttribute("data-cst-case-path", plan.to);
+        const label = link.textContent;
+        if (label === plan.before || label.endsWith(" — " + plan.before)) {
+          link.textContent = label.slice(0, -plan.before.length) + plan.after;
+        }
+      }
+    }
+    return result;
+  };
+  plugin.openRenameCase = (preselected) => {
+    class RenameCase extends Modal2 {
+      onOpen() {
+        const el = this.contentEl;
+        el.addClass("cst-case-rename");
+        el.createEl("h2", { text: "Rename case" });
+        const cases = plugin.allCaseFiles().map((file) => ({ file, path: file.path })).sort((a, b) => a.path.localeCompare(b.path, void 0, { numeric: true }));
+        if (!cases.length) {
+          el.createEl("p", { text: "There are no cases to rename." });
+          el.createEl("button", { text: "Close" }).onclick = () => this.close();
+          return;
+        }
+        const pick = el.createEl("label", { text: "Case" });
+        const select = pick.createEl("select", { attr: { "aria-label": "Case" } });
+        select.createEl("option", { text: "Choose a case…", value: "" });
+        for (const { path } of cases) select.createEl("option", {
+          text: path.slice(plugin.contentRoot.length + 1, -3).split("/").join(" › "),
+          value: path
+        });
+        const titleLabel = el.createEl("label", { text: "New case name" });
+        const title = titleLabel.createEl("input", { type: "text", attr: { "aria-label": "New case name", autocomplete: "off" } });
+        bindFieldExit(title);
+        const status = el.createEl("p", { cls: "cst-warning", attr: { role: "alert" } });
+        const preview = el.createDiv({ cls: "cst-preview" });
+        const controls = el.createDiv({ cls: "cst-actions" });
+        const cancel = controls.createEl("button", { text: "Cancel" });
+        const review = controls.createEl("button", { text: "Preview rename", cls: "mod-cta" });
+        const confirm = controls.createEl("button", { text: "Confirm rename", cls: "mod-cta" });
+        const clear = () => {
+          pending2.delete(this.plan);
+          this.plan = null;
+          preview.empty();
+          preview.hidden = true;
+          status.textContent = "";
+          review.hidden = false;
+          confirm.hidden = true;
+        };
+        const busy = (value) => {
+          for (const input of [select, title, review, confirm, cancel]) input.disabled = value;
+        };
+        cancel.onclick = () => this.close();
+        title.oninput = clear;
+        select.onchange = () => {
+          clear();
+          title.value = cases.find((row) => row.path === select.value)?.file.basename || "";
+        };
+        select.value = cases.find((row) => row.file === preselected)?.path || "";
+        select.onchange();
+        review.onclick = async () => {
+          if (review.disabled || this.closed) return;
+          clear();
+          busy(true);
+          try {
+            const choice = cases.find((row) => row.path === select.value);
+            if (!choice || choice.file.path !== choice.path) throw new Error("Choose a current case.");
+            const plan = await plugin.previewCaseRename(choice.file, title.value);
+            if (this.closed) {
+              pending2.delete(plan);
+              return;
+            }
+            this.plan = plan;
+            preview.hidden = false;
+            preview.createEl("strong", { text: plan.before + " → " + plan.after });
+            preview.createEl("p", { text: plan.to });
+            preview.createEl("p", { text: (plan.headingChanged ? "The matching title will change. " : "The note text will stay the same. ") + "Case ID and attachments stay in place. CST Notes will save a backup before renaming." });
+            if (plan.updates.length) {
+              const details = preview.createEl("details");
+              details.createEl("summary", { text: "Records to update (" + plan.updates.length + ")" });
+              for (const path of plan.updates) details.createEl("p", { text: path });
+            }
+            review.hidden = true;
+            confirm.hidden = false;
+          } catch (error) {
+            status.textContent = error.message;
+          } finally {
+            busy(false);
+          }
+        };
+        confirm.onclick = async () => {
+          if (this.closed || !this.plan || confirm.disabled) return;
+          busy(true);
+          try {
+            const { file } = await plugin.renameCase(this.plan);
+            this.close();
+            new Notice2("Case renamed to " + file.basename + ".");
+          } catch (error) {
+            if (this.closed) new Notice2(error.message);
+            else {
+              clear();
+              status.textContent = error.message;
+            }
+          } finally {
+            busy(false);
+          }
+        };
+      }
+      onClose() {
+        this.closed = true;
+        pending2.delete(this.plan);
+        this.contentEl.empty();
+      }
+    }
+    const modal = new RenameCase(plugin.app);
+    modal.open();
+    return modal;
+  };
+}
+
+// src/pa-library.mjs
+var relative = "_Data/PA Library.md";
+var header2 = "---\ncst_type: pa-library\n---\n\n# PA Library\n\nManage PAs in CST Notes.\n\n```cst-pa-data\n";
+var footer2 = "\n```\n";
+var empty = () => ({ version: 1, people: [], links: [] });
+var stale2 = () => new Error("The PA library, surgeon or glove settings changed. Reload after Sync finishes.");
+var malformed = () => new Error("The PA library is incomplete or contains unexpected content. Check Sync before editing.");
+var plainText = (value) => typeof value === "string" && !!value.trim() && !/[\u0000-\u001f\u007f]/.test(value);
+var validId2 = (value) => plainText(value) && value === value.trim();
+var key4 = (value) => value.normalize("NFC").toLowerCase();
+var same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+var editorText3 = (value) => value.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+function paName(input) {
+  if (!plainText(input)) throw new Error("Enter a PA name on one line.");
+  return input.trim().replace(/\s+/g, " ").normalize("NFC");
+}
+function validate(state) {
+  if (!state || state.version !== 1 || Object.keys(state).length !== 3 || !Array.isArray(state.people) || !Array.isArray(state.links)) throw malformed();
+  const ids2 = /* @__PURE__ */ new Set(), names2 = /* @__PURE__ */ new Set(), associations = /* @__PURE__ */ new Set();
+  for (const person of state.people) {
+    if (!person || Object.keys(person).length !== 3 || !validId2(person.id) || ids2.has(person.id) || !plainText(person.name) || paName(person.name) !== person.name || !plainText(person.gloves)) throw malformed();
+    if (names2.has(key4(person.name))) throw new Error("A PA with that name already exists. Choose the existing PA or use a distinct name.");
+    ids2.add(person.id);
+    names2.add(key4(person.name));
+  }
+  for (const link of state.links) {
+    if (!link || Object.keys(link).length !== 2 || !validId2(link.surgeonId) || !ids2.has(link.paId)) throw malformed();
+    const pair = JSON.stringify([link.surgeonId, link.paId]);
+    if (associations.has(pair)) throw malformed();
+    associations.add(pair);
+  }
+}
+function encodePALibrary(state) {
+  validate(state);
+  return header2 + JSON.stringify(state, null, 2) + footer2;
+}
+function decodePALibrary(text2) {
+  if (typeof text2 !== "string") throw malformed();
+  const body = editorText3(text2);
+  if (!body.startsWith(header2) || !body.endsWith(footer2)) throw malformed();
+  let state;
+  try {
+    state = JSON.parse(body.slice(header2.length, -footer2.length));
+  } catch {
+    throw malformed();
+  }
+  if (encodePALibrary(state) !== body) throw malformed();
+  return state;
+}
+function installPALibrary(plugin, deps) {
+  if (plugin.paLibrary) return plugin.paLibrary;
+  const { vault, workspace } = plugin.app;
+  const { TFile: TFile2, TFolder: TFolder2, id: id2, validatePortableVaultPath: validatePortableVaultPath2 } = deps;
+  const lookup = (path2) => vault.getAbstractFileByPath(path2) || null;
+  const snapshots = /* @__PURE__ */ new WeakMap();
+  function path() {
+    const backend = plugin.p(), content = plugin.contentRoot;
+    for (const root of [backend, content]) {
+      if (!root || /[\\:\u0000-\u001f]/.test(root) || root.split("/").some((part) => !part || part === "." || part === "..")) {
+        throw new Error("Invalid CST Notes folder for the PA library.");
+      }
+    }
+    const filePath = plugin.p(relative);
+    if ((key4(content) + "/").startsWith(key4(backend) + "/") || (key4(backend) + "/").startsWith(key4(content) + "/") || filePath !== backend + "/" + relative) throw new Error("The PA library requires separate case and Backend folders.");
+    validatePortableVaultPath2(filePath, "PA library");
+    return filePath;
+  }
+  function available(plan) {
+    if (plugin.unloading || plugin.featureMutationActive || plugin.settings.resetNeedsReview || plugin.adminWorkspace?.resetNeedsReview) {
+      throw new Error("PA changes are paused during maintenance or pending reset review.");
+    }
+    if (plan ? !same(plugin.settings.gloveMigration, plan) : plugin.settings.gloveMigration) {
+      throw new Error("Finish the pending glove update before changing PAs.");
+    }
+  }
+  function saved(file, text2) {
+    for (const { view } of workspace?.getLeavesOfType?.("markdown") || []) {
+      if (view?.file?.path !== file.path || !view.editor?.getValue) continue;
+      if (view.file !== file || editorText3(view.editor.getValue()) !== editorText3(text2)) {
+        throw new Error("Save or close the unsaved editor before changing PAs: " + file.path);
+      }
+    }
+  }
+  async function capture() {
+    const where = path(), file = lookup(where);
+    if (file && !(file instanceof TFile2)) throw new Error("A folder occupies the PA library path.");
+    const entry = { where, file, data: lookup(plugin.p("_Data")), contentRoot: plugin.contentRoot };
+    entry.text = file ? await vault.read(file) : null;
+    checkIdentity(entry);
+    entry.state = file ? decodePALibrary(entry.text) : empty();
+    return entry;
+  }
+  function checkIdentity(entry) {
+    if (plugin.app.vault !== vault || plugin.contentRoot !== entry.contentRoot || path() !== entry.where || lookup(plugin.p("_Data")) !== entry.data || lookup(entry.where) !== entry.file || entry.file && entry.file.path !== entry.where) throw stale2();
+  }
+  async function checkOriginal(entry) {
+    checkIdentity(entry);
+    if (entry.file) {
+      if (await vault.read(entry.file) !== entry.text) throw stale2();
+      checkIdentity(entry);
+      saved(entry.file, entry.text);
+    }
+  }
+  async function surgeon(surgeonId, absentId = "") {
+    if (surgeonId === "") return null;
+    if (!validId2(surgeonId)) throw new Error("A valid surgeon ID is required.");
+    const where = plugin.surgeonRegistryPath(), file = lookup(where);
+    if (!(file instanceof TFile2)) throw stale2();
+    const text2 = await vault.read(file);
+    plugin.assertVaultFilePath(file, where);
+    const parsed = plugin.parseSurgeonRegistryText(text2);
+    if (parsed.invalid) throw stale2();
+    const records = Object.entries(parsed.registry.surgeons);
+    const matches = records.filter(([, data]) => data?.cst_id === surgeonId);
+    if (matches.length !== 1 || absentId && records.some(([, data]) => data?.cst_id === absentId)) {
+      throw new Error("The surgeon profile is missing or ambiguous. Reload after Sync finishes.");
+    }
+    const [recordKey2, record] = matches[0];
+    if (!plainText(record.specialty) || !plainText(record.surgeon) || plugin.surgeonKey(record.specialty, record.surgeon) !== recordKey2) throw stale2();
+    return { file, where, text: text2, recordKey: recordKey2, created: record.created, modified: file.stat?.mtime };
+  }
+  function snapshot(entry, surgeonId, owner) {
+    const linked = new Set(entry.state.links.filter((link) => link.surgeonId === surgeonId).map((link) => link.paId));
+    const people = entry.state.people.map((person2) => Object.freeze({ ...person2 })).sort((a, b) => a.name.localeCompare(b.name));
+    const view = Object.freeze({ surgeonId, people: Object.freeze(people), linked: Object.freeze(people.filter((person2) => linked.has(person2.id))) });
+    snapshots.set(view, { entry, owner, config: normalizeGloveConfig(plugin.settings) });
+    return view;
+  }
+  async function read(surgeonId = "") {
+    const entry = await capture();
+    const owner = await surgeon(surgeonId);
+    checkIdentity(entry);
+    return snapshot(entry, surgeonId, owner);
+  }
+  async function write(entry, state, { check = () => null, plan } = {}) {
+    const next = encodePALibrary(state);
+    available(plan);
+    await checkOriginal(entry);
+    if (next === entry.text) return entry;
+    if (entry.file) {
+      const root = await plugin.snapshotFiles("PA library", [entry.file]);
+      const files = lookup(root + "/Files")?.children;
+      const backup = files?.[0];
+      if (files?.length !== 1 || !(backup instanceof TFile2) || await vault.read(backup) !== entry.text) {
+        throw new Error("The PA library backup could not be verified. The library was left unchanged.");
+      }
+    }
+    await checkOriginal(entry);
+    const owner = await check();
+    const guard = () => {
+      available(plan);
+      checkIdentity(entry);
+      if (owner) {
+        plugin.assertVaultFilePath(owner.file, owner.where);
+        if (owner.file.stat?.mtime !== owner.modified) throw stale2();
+        saved(owner.file, owner.text);
+      }
+      if (entry.file) saved(entry.file, entry.text);
+    };
+    let file = entry.file, applied = false;
+    try {
+      guard();
+      if (file) {
+        await plugin.suppress(file, () => vault.process(file, (current) => {
+          guard();
+          if (current !== entry.text) throw stale2();
+          applied = true;
+          return next;
+        }));
+      } else {
+        if (!(entry.data instanceof TFolder2)) throw stale2();
+        plugin.markInternalCreate(entry.where);
+        file = await vault.create(entry.where, next);
+        applied = true;
+      }
+      const result = { ...entry, file, text: next, state };
+      checkIdentity(result);
+      await check();
+      if (await vault.read(file) !== next) throw stale2();
+      checkIdentity(result);
+      available(plan);
+      return result;
+    } catch (error) {
+      if (!applied) throw error;
+      try {
+        plugin.assertVaultFilePath(file, entry.where);
+        const current = await vault.read(file);
+        if (current !== entry.text) {
+          if (current !== next) throw stale2();
+          const original = entry.text ?? encodePALibrary(empty());
+          await plugin.replaceFileTextExpected(file, next, original, stale2().message, entry.where);
+          if (await vault.read(file) !== original) throw stale2();
+          plugin.assertVaultFilePath(file, entry.where);
+        }
+      } catch (rollback) {
+        throw new Error(error.message + " PA library rollback needs review: " + rollback.message);
+      }
+      throw error;
+    }
+  }
+  function change(view, apply) {
+    return plugin.serializedAdminMutation(async () => {
+      available();
+      const token = snapshots.get(view);
+      if (!token) throw stale2();
+      const { entry, owner, config } = token;
+      checkIdentity(entry);
+      if (plugin.settings.initialized && !await plugin.quickStructureCheck({ quiet: true })) throw stale2();
+      const check = async () => {
+        const latest = await surgeon(view.surgeonId);
+        if (latest?.file !== owner?.file || latest?.recordKey !== owner?.recordKey || latest?.created !== owner?.created || !same(config, normalizeGloveConfig(plugin.settings))) throw stale2();
+        return latest;
+      };
+      await check();
+      const state = { ...entry.state, people: [...entry.state.people], links: [...entry.state.links] };
+      apply(state, config);
+      const result = await write(entry, state, { check });
+      return snapshot(result, view.surgeonId, owner);
+    });
+  }
+  function person(id3, fields, config) {
+    return { id: id3, name: paName(fields.name), gloves: normalizeGloves(fields.gloves, config) };
+  }
+  function association(view, paId, link) {
+    return change(view, (state) => {
+      const { surgeonId } = view;
+      if (!surgeonId || !state.people.some((person2) => person2.id === paId)) throw new Error("Select a surgeon and an existing PA.");
+      const index = state.links.findIndex((item) => item.surgeonId === surgeonId && item.paId === paId);
+      if (link && index < 0) state.links.push({ surgeonId, paId });
+      if (!link && index >= 0) state.links.splice(index, 1);
+    });
+  }
+  async function migration(plan, commit) {
+    const entry = await capture();
+    if (plan.paLibraryPath && (!entry.file || entry.where !== plan.paLibraryPath)) {
+      throw new Error("The PA library is unavailable. Wait for Sync, then retry the glove update.");
+    }
+    if (!entry.file) return;
+    await checkOriginal(entry);
+    const people = entry.state.people.map((person2) => {
+      try {
+        return { ...person2, gloves: migrateGloveValue(person2.gloves, plan) };
+      } catch (error) {
+        throw new Error("PA " + person2.name + " — " + error.message);
+      }
+    });
+    if (commit && people.some((person2, index) => person2.gloves !== entry.state.people[index].gloves)) {
+      await write(entry, { ...entry.state, people }, { plan });
+    }
+    return entry.where;
+  }
+  async function prepareMerge(sourceId, targetId) {
+    if (!validId2(sourceId) || !validId2(targetId) || sourceId === targetId) throw new Error("Two distinct surgeon IDs are required.");
+    const entry = await capture();
+    const moved = entry.state.links.filter((link) => link.surgeonId === sourceId);
+    if (!moved.length) return { commit: () => checkOriginal(entry) };
+    await surgeon(sourceId);
+    const target = await surgeon(targetId);
+    const links = entry.state.links.filter((link) => link.surgeonId !== sourceId);
+    const existing = new Set(links.filter((link) => link.surgeonId === targetId).map((link) => link.paId));
+    for (const { paId } of moved) if (!existing.has(paId)) links.push({ surgeonId: targetId, paId });
+    return { commit: () => write(entry, { ...entry.state, links }, { check: async () => {
+      const current = await surgeon(targetId, sourceId);
+      if (current.file !== target.file || current.recordKey !== target.recordKey || current.created !== target.created) throw stale2();
+      return current;
+    } }) };
+  }
+  plugin.paLibrary = {
+    path,
+    read,
+    prepareMerge,
+    checkGloveMigration: (plan) => migration(plan, false),
+    migrateGloves: (plan) => migration(plan, true),
+    create: (view, fields) => change(view, (state, config) => {
+      const pa = person(id2("pa"), fields, config);
+      state.people.push(pa);
+      if (view.surgeonId) state.links.push({ surgeonId: view.surgeonId, paId: pa.id });
+    }),
+    update: (view, paId, fields) => change(view, (state, config) => {
+      const index = state.people.findIndex((person2) => person2.id === paId);
+      if (index < 0) throw stale2();
+      state.people[index] = person(paId, { ...state.people[index], ...fields }, config);
+    }),
+    link: (view, paId) => association(view, paId, true),
+    unlink: (view, paId) => association(view, paId, false)
+  };
+  return plugin.paLibrary;
+}
+
+// src/pa-workspace.mjs
+function installPAWorkspace(plugin, { Modal: Modal2 }) {
+  const library = plugin.paLibrary;
+  const button = (parent4, text2, action, cls = "") => {
+    const control = parent4.createEl("button", { text: text2, cls, attr: { type: "button" } });
+    control.onclick = action;
+    return control;
+  };
+  const message = (error) => error?.message || "The PA library is unavailable. Check Sync and try again.";
+  function personRow(parent4, person) {
+    const row = parent4.createDiv({ cls: "cst-pa-row" });
+    const info = row.createDiv({ cls: "cst-pa-info" });
+    info.createEl("strong", { text: person.name });
+    const gloves = info.createSpan({ cls: "cst-pa-gloves", text: person.gloves || "Unknown" });
+    try {
+      gloves.title = gloveLegend(person.gloves, plugin.settings);
+    } catch {
+      gloves.title = "Check this entry in the PA library.";
+    }
+    return row;
+  }
+  function mountList(host, surgeonId, collapsed = false) {
+    const list = host.createDiv({ cls: "cst-pa-list", attr: { "aria-live": "polite" } });
+    list.hidden = collapsed;
+    let request = 0;
+    list.refreshPAs = async () => {
+      const generation = ++request;
+      if (list.hidden) return;
+      list.setText("Loading PAs…");
+      try {
+        const snapshot = await library.read(surgeonId);
+        if (request !== generation || list.hidden) return;
+        list.empty();
+        if (!snapshot.linked.length) {
+          list.createEl("p", { text: "No PAs linked. Add one from the surgeon profile.", cls: "cst-muted" });
+        }
+        for (const person of snapshot.linked) personRow(list, person);
+      } catch (error) {
+        if (request === generation) list.setText(message(error));
+      }
+    };
+    if (!collapsed) void list.refreshPAs();
+    return list;
+  }
+  plugin.refreshPALists = () => {
+    for (const doc of plugin.workspaceDocuments?.() || []) {
+      for (const list of doc.querySelectorAll(".cst-pa-list")) void list.refreshPAs?.();
+    }
+  };
+  plugin.renderPAHeader = (header3, surgeonId) => {
+    if (!surgeonId) return;
+    const panel = header3.createDiv({ cls: "cst-pa-header" });
+    const toggle = button(panel, "PAs", () => {
+      list.hidden = !list.hidden;
+      toggle.setAttribute("aria-expanded", String(!list.hidden));
+      if (list.hidden) list.empty();
+      else return list.refreshPAs();
+    }, "cst-pa-toggle");
+    toggle.setAttribute("aria-expanded", "false");
+    const list = mountList(panel, surgeonId, true);
+  };
+  plugin.renderPAProfile = (profile, surgeonId, name) => {
+    if (!surgeonId) return;
+    const section = profile.createDiv({ cls: "cst-pa-profile" });
+    const top = section.createDiv({ cls: "cst-pa-heading" });
+    top.createEl("strong", { text: "PAs" });
+    const list = mountList(section, surgeonId);
+    button(top, "Manage PAs", () => new Manager(surgeonId, name, list).open());
+  };
+  plugin.openPALibrary = () => new Manager("", "", null).open();
+  plugin.renderPAAdmin = async (el) => {
+    el.createEl("h2", { text: "PA library" });
+    el.createEl("p", { text: "Edit shared glove preferences here. Link PAs from a surgeon profile. The PA library stays in this vault and is excluded from case sharing and library exports.", cls: "cst-muted" });
+    const open = button(el, "Manage PAs", () => new Manager("", "", list).open(), "mod-cta");
+    const list = el.createDiv({ cls: "cst-pa-list" });
+    let generation = 0;
+    list.refreshPAs = async () => {
+      const request = ++generation;
+      try {
+        const snapshot = await library.read("");
+        if (request !== generation) return;
+        list.empty();
+        if (!snapshot.people.length) list.createEl("p", { text: "No PAs yet.", cls: "cst-muted" });
+        for (const person of snapshot.people) personRow(list, person);
+      } catch (error) {
+        if (request === generation) list.setText(message(error));
+      }
+    };
+    open.setAttribute("aria-label", "Manage PAs");
+    await list.refreshPAs();
+  };
+  class Manager extends Modal2 {
+    constructor(surgeonId, surgeonName, origin) {
+      super(plugin.app);
+      this.surgeonId = surgeonId;
+      this.surgeonName = surgeonName;
+      this.origin = origin;
+      this.query = "";
+    }
+    async onOpen() {
+      this.alive = true;
+      this.contentEl.addClass("cst-pa-manager");
+      this.contentEl.setText("Loading PAs…");
+      try {
+        this.snapshot = await library.read(this.surgeonId);
+        if (this.alive) this.showList();
+      } catch (error) {
+        if (!this.alive) return;
+        this.contentEl.setText(message(error));
+        button(this.contentEl, "Done", () => this.close());
+      }
+    }
+    onClose() {
+      this.alive = false;
+      this.contentEl.empty();
+    }
+    async save(operation, success) {
+      if (this.busy || !this.alive) return;
+      this.busy = true;
+      const inputs = [...this.contentEl.querySelectorAll("button,input")];
+      for (const field of inputs) field.disabled = true;
+      try {
+        this.snapshot = await operation();
+        if (this.alive) {
+          this.query = "";
+          this.showList(success);
+        }
+        plugin.refreshPALists();
+        if (this.origin && (!this.origin.ownerDocument || !plugin.workspaceDocuments)) await this.origin.refreshPAs();
+      } catch (error) {
+        if (this.alive) this.status.setText(message(error));
+      } finally {
+        this.busy = false;
+        for (const field of inputs) field.disabled = false;
+      }
+    }
+    showList(success = "") {
+      const el = this.contentEl;
+      el.empty();
+      el.createEl("h2", { text: this.surgeonId ? "PAs · " + this.surgeonName : "PA library" });
+      const tools = el.createDiv({ cls: "cst-pa-tools" });
+      const search = tools.createEl("input", { type: "search", placeholder: "Search PAs", attr: { "aria-label": "Search PAs" } });
+      bindFieldExit(search);
+      search.value = this.query;
+      button(tools, "Add PA", () => this.editor(), "mod-cta");
+      this.status = el.createDiv({ cls: "cst-pa-status", text: success, attr: { role: "status" } });
+      const results = el.createDiv({ cls: "cst-pa-results" });
+      const linked = new Set(this.snapshot.linked.map((person) => person.id));
+      const render = () => {
+        results.empty();
+        const needle = this.query.trim().toLocaleLowerCase();
+        const people = this.snapshot.people.filter((person) => person.name.toLocaleLowerCase().includes(needle));
+        if (!people.length) results.createEl("p", { text: needle ? "No matching PAs." : "Add a PA to start your library.", cls: "cst-muted" });
+        const groups = this.surgeonId ? [
+          ["Linked to this surgeon", people.filter((person) => linked.has(person.id))],
+          ["Available PAs", people.filter((person) => !linked.has(person.id))]
+        ] : [["", people]];
+        for (const [title, rows] of groups) {
+          if (!rows.length) continue;
+          if (title) results.createEl("h3", { text: title });
+          for (const person of rows) {
+            const row = personRow(results, person);
+            const actions = row.createDiv({ cls: "cst-pa-buttons" });
+            button(actions, "Edit", () => this.editor(person));
+            if (this.surgeonId) {
+              const attached = linked.has(person.id);
+              button(actions, attached ? "Unlink" : "Link", () => this.save(
+                () => attached ? library.unlink(this.snapshot, person.id) : library.link(this.snapshot, person.id),
+                person.name + (attached ? " unlinked. The shared entry is still available." : " linked.")
+              ));
+            }
+          }
+        }
+      };
+      search.oninput = () => {
+        this.query = search.value;
+        render();
+      };
+      render();
+      button(el.createDiv({ cls: "cst-actions" }), "Done", () => this.close());
+    }
+    editor(person = null) {
+      const el = this.contentEl;
+      el.empty();
+      el.createEl("h2", { text: person ? "Edit PA" : "Add PA" });
+      el.createEl("p", { cls: "cst-muted", text: person ? "Changes apply to every surgeon linked to this PA." : this.surgeonId ? "Save to the shared library and link to " + this.surgeonName + "." : "Save to the shared library." });
+      const form = el.createDiv({ cls: "cst-pa-fields" });
+      const field = (label, value) => {
+        const input = form.createEl("label", { text: label }).createEl("input", { type: "text", attr: { "aria-label": label, autocomplete: "off" } });
+        bindFieldExit(input);
+        input.value = value;
+        return input;
+      };
+      const name = field("PA name", person?.name || "");
+      const gloves = field("PA gloves", person?.gloves || "");
+      gloves.placeholder = "Unknown";
+      const preview = form.createDiv({ cls: "cst-muted" });
+      const update = () => {
+        try {
+          const value = normalizeGloves(gloves.value.trim() || "Unknown", plugin.settings);
+          const legend = gloveLegend(value, plugin.settings);
+          preview.setText(value + (legend ? " · " + legend : "") + " · " + gloveHelpText(plugin.settings).examples);
+        } catch (error) {
+          preview.setText(message(error));
+        }
+      };
+      gloves.oninput = update;
+      update();
+      this.status = el.createDiv({ cls: "cst-warning", attr: { role: "alert" } });
+      const actions = el.createDiv({ cls: "cst-actions" });
+      button(actions, "Cancel", () => this.showList());
+      button(actions, "Save PA", () => this.save(() => {
+        const values = { name: name.value.trim(), gloves: gloves.value.trim() || "Unknown" };
+        return person ? library.update(this.snapshot, person.id, values) : library.create(this.snapshot, values);
+      }, person ? "PA updated." : this.surgeonId ? "PA added and linked." : "PA added."), "mod-cta");
+      name.focus();
+    }
+  }
+}
+
 // src/feature-workspace.mjs
 var FEATURE_PAGES = Object.freeze({
   "Admin/Admin.md": ["CST Notes Admin", "cst-admin-workspace", "renderAdminWorkspace"],
@@ -8700,6 +9987,9 @@ var FEATURE_PAGES = Object.freeze({
   "Admin/Images.md": ["Images", "cst-admin-images", "renderImageAdmin"],
   "Admin/Reset.md": ["Reset CST Notes", "cst-admin-reset", "renderResetWorkspace"]
 });
+function isFeaturePage(plugin, path) {
+  return Object.keys(FEATURE_PAGES).some((relative2) => plugin.p(relative2) === path);
+}
 function installFeatures(plugin, deps) {
   if (plugin.featuresInstalled) return;
   plugin.featuresInstalled = true;
@@ -8781,17 +10071,19 @@ function installFeatures(plugin, deps) {
   installAttachmentFeatures(plugin, supplied);
   installLauncherFeatures(plugin);
   installLibraryPortability(plugin, supplied);
+  installCaseRename(plugin, supplied);
+  installPALibrary(plugin, supplied);
+  installPAWorkspace(plugin, supplied);
   plugin.renderImportWorkspace = (el) => {
     el.empty();
     el.createEl("h2", { text: "Import" });
-    el.createEl("p", { text: "Choose where your notes came from. CST share cards and external notes use separate import flows." });
     const actions = el.createDiv({ cls: "cst-admin-action-grid" });
     const fromCST = actions.createEl("button", { text: "Import from CST Notes", attr: { type: "button" } });
     fromCST.onclick = () => plugin.navigateFromUI("Import from CST Notes", () => plugin.openCSTImport());
     const external = actions.createEl("button", { text: "Import external notes", attr: { type: "button" } });
     external.onclick = () => plugin.navigateFromUI("Import external notes", () => plugin.openPath(plugin.p("Admin/External Import.md")));
-    el.createEl("p", { text: "From CST Notes: choose the sender's share card, then review the destination and surgeon profile before importing. Legacy copied transfer text remains available under Other import options." });
-    el.createEl("p", { text: "From another app: use Obsidian Importer to convert your notes, then sort them into CST Notes. The external-import guide walks you through each step." });
+    el.createEl("p", { text: "Choose the sender's share card (.cstcase) or paste the case text. Review the destination and surgeon profile before importing." });
+    el.createEl("p", { text: "For other apps, use the external import guide to convert and sort your notes." });
   };
   installAdminWorkspace(plugin, { ...supplied, adminPages: {
     import: (el) => plugin.renderImportWorkspace(el),
@@ -8807,8 +10099,12 @@ function installFeatures(plugin, deps) {
   const addCommand = plugin.addCommand.bind(plugin);
   plugin.addCommand = (command) => {
     if (ADMIN_DEVELOPER_COMMANDS.includes(command.id) && command.callback) {
-      const callback = command.callback;
-      return addCommand({ ...command, callback: (...args) => plugin.adminWorkspace.runDeveloperCommand(command.id, () => callback(...args)) });
+      const { callback, ...info } = command;
+      return addCommand({ ...info, checkCallback: (checking) => {
+        const enabled = plugin.adminWorkspace.developerMode;
+        if (!checking) void plugin.adminWorkspace.runDeveloperCommand(command.id, callback);
+        return enabled;
+      } });
     }
     return addCommand(command);
   };
@@ -8823,7 +10119,7 @@ function installFeatures(plugin, deps) {
       try {
         return await render.call(this, el, ...args);
       } finally {
-        if (renderer !== "renderImageAdmin" && !nested && !el.querySelector?.(".cst-app-home-nav")) {
+        if (!nested && !el.querySelector?.(".cst-app-home-nav")) {
           plugin.addHomeButton(el);
           el.prepend?.(el.lastElementChild);
         }
@@ -8845,15 +10141,18 @@ function installFeatures(plugin, deps) {
     if (plugin.unloading) return;
     for (const event of ["create", "modify", "rename", "delete"]) {
       plugin.registerEvent(plugin.app.vault.on(event, (file, oldPath) => {
-        if (!plugin.featureMutationActive && !plugin.unloading) plugin.onResourceFileEvent(event, file, oldPath);
+        if (plugin.unloading) return;
+        const paPath = plugin.p("_Data/PA Library.md");
+        if (file?.path === paPath || oldPath === paPath) plugin.refreshPALists();
+        if (!plugin.featureMutationActive) plugin.onResourceFileEvent(event, file, oldPath);
       }));
     }
   });
   plugin.ensureFeaturePages = async function(legacyPages = {}) {
     const plugin2 = this;
     const plans = [];
-    for (const [relative, [title, processor]] of Object.entries(FEATURE_PAGES)) {
-      const path = plugin2.p(relative);
+    for (const [relative2, [title, processor]] of Object.entries(FEATURE_PAGES)) {
+      const path = plugin2.p(relative2);
       deps.validatePortableVaultPath(path, "Feature page");
       const next = `# ${title}
 
@@ -8869,7 +10168,7 @@ function installFeatures(plugin, deps) {
       const original = await plugin2.app.vault.read(file);
       plugin2.assertVaultFilePath(file, path, "Admin page moved while upgrading.");
       if (original.includes("```" + processor)) continue;
-      const legacy = legacyPages[relative];
+      const legacy = legacyPages[relative2];
       const generated = typeof legacy === "string" && original.replace(/\r\n/g, "\n").trim() === legacy.replace(/\r\n/g, "\n").trim();
       plans.push({ file, path, original, next: generated ? next : next + original });
     }
@@ -8880,7 +10179,208 @@ function installFeatures(plugin, deps) {
   };
 }
 
+// src/case-search.mjs
+var HISTORY_KEY = "cst-notes-case-history-v1";
+var clean = (value) => typeof value === "string" ? value.trim() : "";
+var ids = (values) => Array.isArray(values) ? [...new Set(values.map(clean).filter(Boolean))] : [];
+var normalize = (value) => String(value ?? "").normalize("NFKC").toLowerCase().replaceAll("’", "'").trim();
+var words = (value) => /^(gu|urology)$/i.test(value) ? "gu urology" : value;
+var compare = new Intl.Collator("en", { sensitivity: "base", numeric: true }).compare;
+function searchCases(entries, people, query, limit = 40) {
+  const q = normalize(query);
+  if (!q) return [];
+  const parts = q.split(/\s+/), results = [];
+  for (const entry of entries) {
+    const { file, context, storedSurgeon, storedSpecialty } = entry;
+    const title = normalize(file.basename);
+    const text2 = [title, context.surgeon, words(context.specialty), storedSurgeon, words(storedSpecialty)].join(" ");
+    const haystack = normalize(text2);
+    if (parts.every((part) => haystack.includes(part))) {
+      const rank = title === q ? 0 : title.startsWith(q) ? 2 : title.includes(q) ? 4 : 5;
+      results.push({ rank, label: title, entry });
+    }
+  }
+  for (const person of people) {
+    const name = normalize(person.surgeon);
+    const text2 = name + " " + normalize(words(person.specialty));
+    if (parts.every((part) => text2.includes(part))) {
+      const rank = name === q ? 1 : name.startsWith(q) ? 3 : name.includes(q) ? 6 : 7;
+      results.push({ rank, label: name, person });
+    }
+  }
+  return results.sort((a, b) => a.rank - b.rank || compare(a.label, b.label)).slice(0, limit);
+}
+var CaseDirectory = class {
+  constructor(plugin, parse) {
+    this.plugin = plugin;
+    this.parse = parse;
+    this.cache = /* @__PURE__ */ new WeakMap();
+    this.revisions = /* @__PURE__ */ new WeakMap();
+    let saved;
+    try {
+      saved = plugin.app.loadLocalStorage?.(HISTORY_KEY);
+    } catch {
+    }
+    this.opened = ids(saved?.opened).slice(0, 250);
+    this.pins = new Set(ids(saved?.pins));
+    this.openSequence = 0;
+    this.openOrder = /* @__PURE__ */ new Map();
+  }
+  persist() {
+    try {
+      this.plugin.app.saveLocalStorage?.(HISTORY_KEY, { opened: this.opened, pins: [...this.pins] });
+    } catch {
+      console.warn("CST Notes could not save local case history.");
+    }
+    this.plugin.refreshCaseLists();
+  }
+  invalidate(file) {
+    if (file && typeof file === "object") {
+      this.cache.delete(file);
+      this.revisions.set(file, {});
+    }
+  }
+  async read(file, path) {
+    const p = this.plugin;
+    p.assertVaultFilePath(file, path);
+    const revision = this.revisions.get(file);
+    const parsed = this.parse(await p.app.vault.read(file));
+    p.assertVaultFilePath(file, path);
+    if (this.revisions.get(file) !== revision) throw new Error("Case changed. Please reopen the list.");
+    return parsed;
+  }
+  async entry(file) {
+    const p = this.plugin, path = file.path;
+    const stamp2 = String(file.stat?.mtime) + ":" + file.stat?.size;
+    const prior = this.cache.get(file);
+    if (prior && prior.path === path && prior.stamp === stamp2) return prior.entry;
+    const context = p.caseContext(file);
+    if (!context) return null;
+    const cached = !prior && !this.revisions.has(file) && p.app.metadataCache?.getFileCache(file)?.frontmatter;
+    let metadata = cached;
+    if (!metadata?.cst_id || !metadata.specialty || !metadata.surgeon) {
+      try {
+        metadata = await this.read(file, path);
+      } catch {
+        return file.path === path ? { file, path, context, id: "", usable: false } : null;
+      }
+    }
+    const id2 = clean(metadata.cst_id), storedSpecialty = clean(metadata.specialty), storedSurgeon = clean(metadata.surgeon);
+    const usable = !!id2 && storedSpecialty === context.specialty && storedSurgeon === context.surgeon;
+    const entry = { file, path, context, id: id2, storedSpecialty, storedSurgeon, usable };
+    if (file.path === path && stamp2 === String(file.stat?.mtime) + ":" + file.stat?.size) {
+      this.cache.set(file, { path, stamp: stamp2, entry });
+    }
+    return entry;
+  }
+  async entries(files) {
+    const entries = [], seen = /* @__PURE__ */ new Set(), duplicates = /* @__PURE__ */ new Set();
+    for (let i = 0; i < files.length; i += 32) {
+      const batch = await Promise.all(files.slice(i, i + 32).map((file) => this.entry(file)));
+      for (const entry of batch) {
+        if (!entry) continue;
+        if (entry.id && seen.has(entry.id)) duplicates.add(entry.id);
+        seen.add(entry.id);
+        entries.push(entry);
+      }
+    }
+    return entries.map((entry) => duplicates.has(entry.id) ? { ...entry, ambiguous: true, usable: false } : entry);
+  }
+  ordered(entries) {
+    const positions = new Map(this.opened.map((id2, i) => [id2, i + 1]));
+    return entries.map((entry) => ({
+      ...entry,
+      pinned: entry.usable && this.pins.has(entry.id),
+      opened: entry.usable ? positions.get(entry.id) || 0 : 0
+    })).sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.opened || Infinity) - (b.opened || Infinity) || compare(a.file.basename, b.file.basename));
+  }
+  async recordOpen(file) {
+    const p = this.plugin, context = p.caseContext(file);
+    if (!context) return;
+    const sequence = ++this.openSequence;
+    const data = await this.read(file, file.path);
+    const id2 = clean(data.cst_id);
+    if (!id2 || p.unloading || sequence < this.openOrder.get(id2) || clean(data.specialty) !== context.specialty || clean(data.surgeon) !== context.surgeon) return;
+    this.openOrder.set(id2, sequence);
+    if (this.opened[0] === id2 && sequence === this.openSequence) return;
+    this.opened = [id2, ...this.opened.filter((other) => other !== id2)].sort((a, b) => (this.openOrder.get(b) || 0) - (this.openOrder.get(a) || 0));
+    if (this.opened.length > 250) this.openOrder.delete(this.opened.pop());
+    this.persist();
+  }
+  async verify(entry) {
+    const message = "Case changed or its identity is uncertain. Refresh the list and check Pending Reviews.";
+    if (!entry?.id || !entry.usable || !entry.context || entry.ambiguous) throw new Error(message);
+    const { file, id: id2 } = entry, p = this.plugin;
+    const path = file.path;
+    const matches = (await p.caseEntries(null, { directory: true })).filter((row) => row.id === id2);
+    if (matches.length !== 1 || matches[0].file !== file || !matches[0].usable) throw new Error(message);
+    const current = await this.read(file, path);
+    const context = p.caseContext(file);
+    if (!context || clean(current.cst_id) !== id2 || clean(current.specialty) !== context.specialty || clean(current.surgeon) !== context.surgeon || context.specialty !== entry.context.specialty || context.surgeon !== entry.context.surgeon) {
+      this.invalidate(file);
+      throw new Error(message);
+    }
+    return file;
+  }
+};
+
+// src/stock-template-upgrade.mjs
+var spine2 = { Trays: ["Retractors", "Kerrisons", "Karlins", "Power", "Fluoro / Navigation", "Implants"] };
+var sections2 = {
+  "_Default.md": {},
+  "General.md": { Trays: ["Equipment"] },
+  "Ortho.md": { Trays: ["Power", "Fluoro", "Navigation / Robot", "Implants"] },
+  "GU.md": { Basin: ["Scope / Camera", "Irrigation"], Trays: ["Equipment", "Specimens", "Drains / Catheters"] },
+  "GYN.md": { Drape: ["Vaginal Setup", "Abdominal / Robotic Setup"], Trays: ["Equipment", "Specimens", "Drains / Catheters"] },
+  "ENT.md": { Position: ["Head / Facial Setup"], Trays: ["Scope / Microscope", "Equipment", "Specimens", "Packing / Drains"] },
+  "Vascular.md": { Trays: ["Vascular Setup", "Equipment", "Vessels / Grafts / Patches", "Drains"] },
+  "Plastics.md": { Trays: ["Equipment", "Specimens / Tissue", "Drains"] },
+  "Spine/Cervical.md": spine2,
+  "Spine/Lumbar.md": spine2,
+  "Spine/Thoracic.md": spine2
+};
+function initialCleanup(relativePath2) {
+  const lines = relativePath2 === "General.md" ? ["#### PA", ""] : [];
+  for (const label of ["Case", "Position", "Tips", "Drape", "Mayo", "Basin", "Back Table", "Trays", "Sutures", "Dressings", "Notes"]) {
+    lines.push("## " + label, "");
+    for (const name of sections2[relativePath2][label] || []) {
+      if (name === "Implants") continue;
+      lines.push("### " + name.replace("Navigation / Robot", "Navigation").replace("Abdominal / Robotic Setup", "Abdominal Setup"), "");
+    }
+  }
+  return lines.join("\n");
+}
+function matchesOldStock(relativePath2, text2) {
+  if (!Object.prototype.hasOwnProperty.call(sections2, relativePath2)) return false;
+  const name = relativePath2.slice(0, -3).replace(/^_/, "").replace("/", " ");
+  const lines = ["## Case", "", `<!-- ${name} case-specific overview -->`, ""];
+  for (const heading2 of ["Position", "Tips", "Drape", "Mayo", "Basin", "Back Table", "Trays", "Sutures"]) {
+    lines.push("## " + heading2, "");
+    for (const subheading of sections2[relativePath2][heading2] || []) lines.push("### " + subheading, "", "");
+  }
+  const base2 = lines.join("\n") + "\n";
+  const final = "## Mayo Flow\n\n## Dressings\n\n## Notes\n";
+  const general = relativePath2 === "General.md";
+  const stock = (general ? "#### PA\n\n" : "") + base2 + final;
+  const body = text2.replace(/\r\n/g, "\n");
+  return body === stock || body === initialCleanup(relativePath2) || body === base2 + "## Dressing\n\n" + final || general && body === base2.replace("## Tips", "## PA\n\n## Tips") + final || // The earlier Dressing/Dressings migration left one extra empty line.
+  body === stock.replace("## Dressings\n\n", "## Dressings\n\n\n");
+}
+
 // src/kelly-icon.mjs
+var nextKelly = 0;
+function scopeKellyIcons(root) {
+  for (const filter of root?.querySelectorAll?.('filter[id="cst-kelly-alpha"]') || []) {
+    const image2 = filter.closest?.("svg")?.querySelector('image[filter="url(#cst-kelly-alpha)"]');
+    if (!image2) continue;
+    let id2;
+    do {
+      id2 = "cst-kelly-alpha-" + ++nextKelly;
+    } while (filter.ownerDocument?.getElementById(id2));
+    filter.setAttribute("id", id2);
+    image2.setAttribute("filter", "url(#" + id2 + ")");
+  }
+}
 var KELLY_ICON = '<defs><filter id="cst-kelly-alpha" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 .34 1.144 .116 0 -.35" result="cutout"/><feFlood flood-color="currentColor" result="ink"/><feComposite in="ink" in2="cutout" operator="in"/></filter></defs><g transform="translate(100 0) scale(-1 1)"><image x="-27" y="-24" width="152" height="152" href="data:image/jpeg;base64,/9j/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/2wBDAQUFBQcGBw4ICA4eFBEUHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/wAARCAEAAQADASIAAhEBAxEB/8QAHAABAQEAAgMBAAAAAAAAAAAAAAEHBQYCBAgD/8QAPhAAAgEDAwIDBAcECQUAAAAAAAECAwQFBgcRITESQVETImFxCBQjQlKBkTJicqEWFyQzQ5KiscEVJjSC0f/EABUBAQEAAAAAAAAAAAAAAAAAAAAB/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8A+dwAAKQAVAhQAbAAEKQAXkgAFIAKEAAA4HAAgKBC8ggFAIBWAQCghQCABAABRAABSAAAABSFQ4AEKQAAAABQIUEAoIUAQrIBQCAUgCAArIAKQoAhQwIAAAAAAAAAUCAACkBQIEXgAAQAGCkAAAACkApAABUQoEBSAVBgARFIUAwQAAAAAAAAAAAAKQcgUMIMCAAAAAABQABGAAAAqIAKCAACgAQAAChgOCAoEKByBAAB7eFsKuUzFljKE6dOrd3FOhCVR8QjKclFNvyXLOT19pTJ6L1Rc6fy3spXFBRkqlLl06sJLlSjyk+O6+DTRwUJShOM4ScJxalGS7prqmj6K3Fx0d29nsXrvFU1PPYmi6V9b01zOaj/AHsePVP7SPqpNAfOhTxX8igUAckEKQFFAAEAAFIUgAoQAEPIjAIDsOQABAKwiFAEKABCkApC8kYA5LS1vi7vUmNtc3dVbTGVrqnTuq9NLxU6bfDkuen/AMONAHet6dv7jb/VP1SE6lxiruLq2FzPhucfOEmunii/1TT8z2NjNxqu3+pXO5VSrhr3wwvaUOso8fs1Yr8UeX081yvQ0PaPU2D3J0b/AFYa3qf22nFLGXcpL2k1Fe6oyf8AiwXRL70enkzKNy9vdQaCyrt8rQ9rZ1JNWt9Si/ZV15fwy9Yvr811A03fDaWndW8teaBjTvsZeQ+s3FparxKKfV1aKXeD7uC6xfPC45SwQ0PaHdXN6Au/YcSyGEqT8VaxlPjwN950pfdl8Oz8/U1bVO3mi93MRV1Zt/fW9llZPm5pSj4Kc6j+7VprrSm/xLo/j3A+ZinI6kwWX05lquKzdhWsbyn3p1F3XlKL7Si/JrlHGgCgAQoAAhQBAUAQqAAAAAAAIUBgQoAAhRwBAAAKAAIUAWnOdKpGrTnKE4SUoyi2nFrqmmuz+JvO3u+NlfYtaZ3QsoZOxqRVN30qKqeJeXtqf3n+/Hr8OepggA+idR7E6f1LYvO7aaitZW9XrG2q1fa0OfSNRcyh8ppmX1cTuNtVnYZR2V/ia1N+FXUI+0t6sfwuS5hKL9H/ACOr6fzuZ0/fxv8AB5S7x1yvv29Rx5+a7SXwaZsujvpG5i2pqz1diKGXt5Lwzr26VKq15+KD9yf+kDtmmNc6F3kw9LTWtbG3sc3JeG3fi8KlJ/et6r6xl+4+/wC8Y9u/tdk9vshBzu6N9jbhy+rV4tRqpLuqlPnlcfiXMfiuxrtOw2F3Jn4rOpQwuVrdoU5fUa3i/gf2c38uTt+jLS30hhtWXGayV5no4upG2+s3kIzuJ20KEJwpdeji5VZcc9Hzy/gHxmDe9xNoaeRustc6fxP9H8tjqELy8xDuFcUKlGp42p0JxScZLwT5ptcdPd7rnNdR7Z61wdtC9rYSteY+pTjVp3th/aKMoSXKlzHqk00+qQHTgPNrzXRr0HmAYAABgoEDBALyCGq6E2yxa0zDWu42Wng9PVFza0qf/kXj8vCuG0n5cJtrr0XUDKg+nc2KpuDtPjJO3wu01ve0Y+6q+Rrp1Jr14am1+p7FpkNkNb1FY3uDutDZCq+Kd3b1VK2UvJS+6l84pfFAYqU7XudoLM6CzULDJ+zr21xF1LO8pf3dxD1XpJcrmPlyu6aZ1MCjgAgMFIABAUUAAAykIBCshQBQBO64a5XxOwaW1jqLTl99ax+RqSjKl7Ctb3H21CvR680pwl0lHq+nlz04OvgD652I3F0RmqH/AEqxsLfT2brSUqtrKo5RuJJcJ06k23LhdFBvlLok0eGv9V6w2oaqWeBsstpB1WrepGc6day8Um/Yza5XhTbUG1xxxF9UfJUZOLUotpp8pp8NP1Ny2s30q21stO7g03lcVVh7D65OHtKlODXDjVj/AIsOPP8AaXxA5W73P2b1jHw6v0ZXsrmfSVzChGcov19pScZ/qmcXcbX7Wall/wBlbk29rcS/Ztb+al+XveCf+56G720VLHY/+mGgqqyunK8fbSpUZ+1lbRf3otdZ0/8AVHz9TGnw1w0pL49QNR1BsPuHi06lnYWuaod1UsLhSbX8MvC/05M+zOFzGFqull8VfWE104uaEqf82uD9sHqbUWCl4sNnclYfChcyjH/Lzx/I75iN+dwLSmqGRuMfm7ftKnf2kZeJfOPH/IGWp8rlPlF5Nge5G2WdbeqtqrWhVl+1cYmsqcvnwvD/ALs8o6d2Hz/TGazzOnK0u1PI0vFBP05a4/1AY4DaX9H++yFJ19La207mqLXMfDNxk/8AL40cJf7EbmWrfGFtrlLzt76k+fyk0wOs7UadhqvcTC4KtHm3uLhSuF60oJzmvzUePzOd+kLqevqDci/s4SdPG4eo7Gyt49IU1D3ZyS9XJP8AJJeRsH0ctqMxpHLXOpNS0qVvfOi7e0to1FUlTUmvHOTXTlpJJJvpzyYxv7pq705uflvbUZRtchXne2lTj3akJvlpP1jJtP8AL1A6CAANq0vdz1p9HPUuHyUncXulXC8sK0+sqdHhvwJ+iSqR+TXojFjZ9JW8tIfRy1Nnb37G61POFjYUpdJTpdU5pejTqP5JPzMY7sATkvAAIAAAAAABAACKAAAApGAQAAgKQDum125GoNA5Dx4+r9Zx1SXNxYVpP2VT1lH8E/3l+aZ3/VehtN7k4evrHa9xpZGPv5HAy4hOMn3cI9lJ+i92Xlw+hhhyWms7ltOZihl8Le1bO8ov3akH3XnGS7Si/NPowPQr0qtCtOjWpzpVacnGcJxcZRku6afVNeh4G8SWlt9LRzTtdO7gUqfbtQyKiv1b/WUf3o9sW1Bhcpp/LV8VmbGrZXlB8TpVF1+DT7OL8mujA9AIADzoValCsq1CpOjUXadOTjJfmupuv0e9U67yFxkKTzuUv7S3pwUKEo0bycZtvqqdWpGpKPCfPs3zzwYOdv0Xr/I6YxNfExxGDylhWqus6WQslUlCo0l4ozXEl2XTnyA0HXm+Wt8drKvaYu8x8bWxfsZU3j5QjWmv23OFT7SDT93w89ODkZbxaH15h44bczTVW2UX4qV3Yt1FSnxx44/fg/XjxJ+aZgNWc6tSVWcnKc5OUm31bfc8ANkntXoLJv6zp/dzDRt5PlU7+MYVIr0fvR6/kj9bPSuzujJK/wBSayjq65pe9DG42n9nUl5KTTfK+ckvmYs+vdJ/MeXAHcd1NfZLXuap3VzRhZWFrD2VjY0n7lCH/MnwuXx5JLhI6eiFAoIABSFA8ShAAAwAAIBQAgKAQgpH3AKCKCMBwQoAtGrVoVoVqFSdKrTkpwnCTjKMl2aa6pr1Ns05rLTm6GJt9JbmVIWeYpLwYvPwSjLxPtGo+3V+vuy/dl1eIjgDs+4mhs/obMvH5m2fspt/Vrqmm6VxFecX5P1i+q/mdZRsO1+5mMvcPHQe5tJZPAVeIW95Wbc7N9o8y7+FeUl1j8V0Xpbk7L53Tl9G7wtSGVwFxJOle+JcW0JNcOu10UFyn7Re7x16AZX8uBwbVudjdNad26tsPc4u2q5GnBQsq0oxoXtCcn4pTlOHNO7t5e94akXyuYp9e2LAQBgAQoAAAAGAABCgAEABCgAAEAAAAAAUgAFIwABCgAQrIAPob6JOs8rcZKvom9qO4x8LSdzaOfWVDwyipQT/AAPxdvJ9u588+Zu239zbbSbSy1vcUKdxqLUn2OLoVO1OiuqlLz8P336+4gO27u7KV9RZqGRxOfx+IxcKfhhY3MJqjbyb5m6fD8MVJ9WkkuTNM1sHrezs6l5iqmKz1CC5/sFz77+UZJc/JMz3U+o85qbIzv8APZS5v6833qz92K9Ix/ZivgkfjgM3l8BfU77CZK6x9xTfMZ29Rx/Vdmvg00B619a3Njd1bS9t61tcUZeGpSqwcJwfo0+qPx5N6tLiy300hd297bW1rr3EW/taFzTiorIUl91r59OPutpro2jBWmm1JOLT4aa6p+gAcgAAAQAABH3BQUAQpAAABAeYKAAABgAQqAYApAAAAAhSASfPglx34fBs30k348Rt7VtnF494CCoeFe6pcQ8X8vCY0bXt5c4zczbintplr2nZ5/GSlVwFzV6RqR6/ZN+fdrju1w1y48AYoDmNV6ZzulcnUx2exteyrQfClOP2dResJ/syXxTOLtqVW6rwoWtOdxVm+IU6UXOUn6JLqwND+jRVuaW9WA+rKXvutCp4fwOlLnn4dEdW3FjQhuDqKNs4ugspcqn4e3HtZdjW9EYj+prSV7rjU0IUdTX9vK2wuOk050/F3nNeXk3+FLjvLgwirOdWrOrUk51Jyc5yfeUm+W/1AgCAAAEAAFAAEBIcAFABkAoCBAA5IUUEL5gAAwABQICkIAYBRDyhKUJxnCUoSi04yi+GmuzT8mQAahp7fLWmOx0cblIY7UVnFceDJ0PHPj+NdX/7Js5Gpv3lrWjKOntH6YwlaS616Fv4pJ+q7L9eTHggOS1JnsxqPKTyecyNe/u59HUqy54X4YrtFfBcI40AAAAAAAjKCAUEHJAKAUAByAQIAAAAoAAADkAEABSAEAAFAAAAAQAAUAAQAAAABRAABQAAHABAHAKURgMACkHIAAAAAAAAAAEBgFKIUACAAgFICgAwAIVAgAMgFIAUVALuABScgAByAHAKQAAxyAA5AAAAAAAKQcgUEAADkAAB5gAAABSAACAf/9k=" filter="url(#cst-kelly-alpha)"/></g>';
 
 // src/onboarding.mjs
@@ -8975,7 +10475,18 @@ If aspirating:
 - Kidney basin
 - Towel
 `;
-var EXAMPLE_TEMPLATE_BODY = `## Case
+var EXAMPLE_TEMPLATE_BODY = sectionBody("General", {
+  tips: "Add useful setup reminders and surgeon preferences.",
+  position: "Describe positioning preferences.",
+  trays: "List instrument trays and sets.",
+  drape: "List the towels and drapes needed.",
+  mayo: "List instruments and supplies for the Mayo stand.",
+  basin: "List basin items, tubing, and cords.",
+  table: "Add a setup photo and describe your back table layout.",
+  sutures: "List suture sizes, types, and needles.",
+  dressings: "List dressings and closure supplies."
+});
+var PREVIOUS_GUIDE = `## Case
 
 ## PA
 
@@ -9008,10 +10519,6 @@ var EXAMPLE_TEMPLATE_BODY = `## Case
 ## Equipment
 
 *List equipment and setup preferences.*
-
-## Mayo Flow
-
-*Describe how the Mayo setup changes during the case.*
 
 ## Sutures
 
@@ -9153,6 +10660,8 @@ ${EXAMPLE_BODY}`;
     plugin.settings.onboardingCreatedCases = [];
     plugin.settings.onboardingDismissed = false;
     delete plugin.settings.onboardingCompletionChoice;
+    plugin.onboardingCaseBodies?.clear();
+    plugin.onboardingCompletionDeferred = false;
     plugin.onboardingWelcomeUntil = 0;
     plugin.showCompletedOnboarding = false;
     await plugin.saveSettings();
@@ -9162,6 +10671,14 @@ ${EXAMPLE_BODY}`;
   });
 }
 var changed = () => new Error("Example ownership or content changed during cleanup. Retry after editing and Sync finish.");
+function assertSaved(plugin, file, text2) {
+  for (const { view } of plugin.app.workspace?.getLeavesOfType?.("markdown") || []) {
+    if (view?.file?.path !== file.path || !view.editor?.getValue) continue;
+    if (view.file !== file || view.editor.getValue().replace(/\r\n/g, "\n") !== text2.replace(/\r\n/g, "\n")) {
+      throw new Error("Save your unsaved edits before updating the examples. Check " + file.path);
+    }
+  }
+}
 var recordKey = (data) => JSON.stringify(data || null);
 var sameEntries = (a, b) => a.length === b.length && a.every((entry, i) => entry.path === b[i].path && entry.file === b[i].file && entry.text === b[i].text);
 async function previewOnboardingCleanup(plugin, deps) {
@@ -9306,11 +10823,20 @@ async function cleanOwnedExamples(plugin, deps, confirmed) {
     await assertState();
     plugin.assertVaultFilePath(entry.file, entry.path, "Example cleanup paused because a file moved or was replaced.");
     if (text2 !== entry.text) throw changed();
+    assertSaved(plugin, entry.file, text2);
+  };
+  const checkRegistryEditor = async () => {
+    const text2 = await vault.read(registry.file);
+    plugin.assertVaultFilePath(registry.file, plugin.surgeonRegistryPath(), "The surgeon registry moved or was replaced.");
+    assertSaved(plugin, registry.file, text2);
+    assertContext();
   };
   await assertState();
   const canRetireSurgeon = surgeonRemoved || folder.children.every((file) => candidates.some((entry) => entry.file === file));
   const entries = [...candidates, ...templates, ...canRetireSurgeon ? backend : []];
   if (entries.length || !surgeonRemoved && canRetireSurgeon) {
+    if (!surgeonRemoved && canRetireSurgeon) await checkRegistryEditor();
+    for (const entry of entries) assertSaved(plugin, entry.file, entry.text);
     await plugin.snapshotFiles("Onboarding examples", entries.map((entry) => entry.file).concat(registry.file || []));
   }
   await assertState();
@@ -9354,7 +10880,7 @@ async function cleanOwnedExamples(plugin, deps, confirmed) {
       if (folder.children.length || vault.getAbstractFileByPath(owned.folderPath)) throw changed();
       owned.cleanupProgress = { ...owned.cleanupProgress, version: ONBOARDING_CLEANUP_VERSION, folderArchivePath: target, surgeonRecord: registry.data };
       await plugin.saveSettings();
-      assertContext();
+      await checkRegistryEditor();
       if (folder.children.length || vault.getAbstractFileByPath(owned.folderPath)) throw changed();
       await plugin.applyAdminRegistryChanges([{ specialty: "General", surgeon: "Dr. Example", expected: registry.data, data: null }]);
       surgeonRemoved = true;
@@ -9382,7 +10908,7 @@ async function cleanOwnedExamples(plugin, deps, confirmed) {
       archivedCaseCount: candidates.length,
       retainedCaseCount: plan.retainedCaseCount,
       caseStageComplete: owned.cleanupProgress.caseStageVersion === ONBOARDING_CLEANUP_VERSION,
-      complete: surgeonRemoved
+      complete: surgeonRemoved || !!confirmed
     };
     if (result.complete) {
       const previous = owned.cleanupVersion;
@@ -9401,12 +10927,12 @@ async function cleanOwnedExamples(plugin, deps, confirmed) {
     return result;
   } catch (error) {
     const liveFolder = vault.getAbstractFileByPath(owned.folderPath);
-    const retired = folder || plan.retiredFolder;
+    const retired2 = folder || plan.retiredFolder;
     const record = registry.data || owned.cleanupProgress?.surgeonRecord;
-    if (surgeonRemoved && (liveFolder instanceof deps.TFolder || retired?.children.length) && record?.cst_id === owned.surgeonId) {
+    if (surgeonRemoved && (liveFolder instanceof deps.TFolder || retired2?.children.length) && record?.cst_id === owned.surgeonId) {
       const current = await plugin.getRegistrySurgeon("General", "Dr. Example", { create: false });
       if (!current.data) await plugin.applyAdminRegistryChanges([{ specialty: "General", surgeon: "Dr. Example", expected: null, data: record }]);
-      if (!liveFolder && retired?.children.length) await plugin.renameVaultItem(retired, owned.folderPath, retired.path);
+      if (!liveFolder && retired2?.children.length) await plugin.renameVaultItem(retired2, owned.folderPath, retired2.path);
     }
     throw error;
   }
@@ -9419,24 +10945,34 @@ async function migrateExampleTemplate(plugin, deps) {
   const owned = plugin.settings.onboardingExample, vault = plugin.app.vault;
   const file = vault.getAbstractFileByPath(owned.templatePath);
   if (!(file instanceof deps.TFile)) return false;
-  const expected = `${templateMarker(owned.token)}
-
-${EXAMPLE_BODY}`;
+  const marker = templateMarker(owned.token) + "\n\n";
+  const priorGuide = PREVIOUS_GUIDE.replace(
+    "## Sutures\n",
+    "## Mayo Flow\n\n*Describe how the Mayo setup changes during the case.*\n\n## Sutures\n"
+  );
   const text2 = await vault.read(file);
   plugin.assertVaultFilePath(file, owned.templatePath, "Example template moved during migration.");
-  if (text2.replace(/\r\n/g, "\n") !== expected) return false;
-  await plugin.snapshotFiles("Onboarding template update", [file]);
+  const normalized = text2.replace(/\r\n/g, "\n");
+  if (![EXAMPLE_BODY, PREVIOUS_GUIDE, priorGuide].some((body2) => normalized === marker + body2)) return false;
+  assertSaved(plugin, file, text2);
+  await plugin.snapshotTemplatePlans("Onboarding template update", [{ file, path: owned.templatePath, original: text2 }]);
   await plugin.ensureTemplateVersion(file, false, owned.templatePath);
   if (plugin.settings.onboardingExample !== owned || !canCleanOwnedExamples(plugin) || plugin.settings.resetNeedsReview || plugin.unloading) throw changed();
+  assertSaved(plugin, file, text2);
+  const body = marker + EXAMPLE_TEMPLATE_BODY;
+  const next = text2.includes("\r\n") ? body.replace(/\n/g, "\r\n") : body;
   await plugin.replaceFileTextExpected(
     file,
     text2,
-    `${templateMarker(owned.token)}
-
-${EXAMPLE_TEMPLATE_BODY}`,
+    next,
     "Example template changed during migration. User edits were preserved.",
-    owned.templatePath
+    owned.templatePath,
+    () => {
+      if (plugin.settings.onboardingExample !== owned || !canCleanOwnedExamples(plugin) || plugin.settings.resetNeedsReview || plugin.unloading) throw changed();
+      assertSaved(plugin, file, text2);
+    }
   );
+  if (await vault.read(file) !== next) throw changed();
   await plugin.ensureTemplateVersion(file, false, owned.templatePath);
   return true;
 }
@@ -9446,7 +10982,7 @@ async function updateOnboardingExamples(plugin, deps) {
     const owned = plugin.settings.onboardingExample;
     if (choice === "fresh" && owned?.cleanupVersion === ONBOARDING_CLEANUP_VERSION) return { cleanup: "already-complete", templateMigrated: false };
     try {
-      if (choice === "fresh" && plugin.onboardingTasks().every(([key4]) => plugin.settings.onboardingCompleted?.[key4] === true)) {
+      if (choice === "fresh" && plugin.onboardingTasks().every(([key5]) => plugin.settings.onboardingCompleted?.[key5] === true)) {
         const result = await cleanOwnedExamples(plugin, deps, null);
         return { ...result, cleanup: result.complete ? "complete" : "pending", templateMigrated: false };
       }
@@ -9458,24 +10994,40 @@ async function updateOnboardingExamples(plugin, deps) {
   });
 }
 async function finishOnboarding(plugin, choice, deps, confirmed = null) {
-  if (plugin.onboardingFinishing || plugin.settings.onboardingCompletionChoice || !plugin.onboardingDone()) return false;
+  const settings = plugin.settings;
+  const ready = () => !plugin.unloading && !settings.resetNeedsReview && plugin.settings === settings && !settings.onboardingCompletionChoice && plugin.onboardingDone();
+  if (plugin.onboardingFinishing || !ready()) return false;
   if (!["fresh", "continue"].includes(choice)) throw new Error("Choose Start fresh or Continue from here.");
   plugin.onboardingFinishing = true;
   try {
-    await plugin.onboardingSave;
-    if (plugin.settings.onboardingCompletionChoice || !plugin.onboardingDone()) return false;
+    const pending2 = plugin.onboardingSave;
+    try {
+      await pending2;
+    } catch (error) {
+      if (!ready() || plugin.onboardingSave !== pending2) throw error;
+      await plugin.saveSettings();
+      if (plugin.onboardingSave === pending2) plugin.onboardingSave = null;
+    }
+    if (!ready()) return false;
     const result = choice === "fresh" ? await cleanOnboardingExamples(plugin, deps, confirmed) : null;
-    plugin.settings.onboardingCompletionChoice = choice;
-    plugin.showCompletedOnboarding = false;
+    if (!ready()) return false;
+    settings.onboardingCompletionChoice = choice;
     try {
       await plugin.saveSettings();
     } catch (error) {
-      delete plugin.settings.onboardingCompletionChoice;
+      if (settings.onboardingCompletionChoice === choice) delete settings.onboardingCompletionChoice;
       throw error;
     }
+    if (plugin.unloading || plugin.settings !== settings || settings.onboardingCompletionChoice !== choice) return false;
+    plugin.onboardingCompletionDeferred = false;
+    plugin.showCompletedOnboarding = false;
     if (result && !result.complete) plugin.scheduleOnboardingUpdate?.();
     plugin.onboardingWelcomeUntil = Date.now() + 1e4;
-    await plugin.activateSidebar({ specialty: "", surgeon: "", query: "" });
+    try {
+      await plugin.activateSidebar({ specialty: "", surgeon: "", query: "" });
+    } catch (error) {
+      new deps.Notice("Onboarding is complete. Open CST Notes to return Home. " + (error.message || error));
+    }
     plugin.refreshOnboarding();
     if (result) {
       const retained = [result.caseKept && "the example case", result.templateKept && "Example template", result.surgeonKept && "Dr. Example"].filter(Boolean);
@@ -9487,46 +11039,53 @@ async function finishOnboarding(plugin, choice, deps, confirmed = null) {
   }
 }
 function openOnboardingCompletion(plugin, deps) {
-  if (plugin.onboardingCompletionPrompt || plugin.onboardingFinishing || plugin.settings.onboardingCompletionChoice || plugin.unloading) return;
+  if (plugin.onboardingCompletionPrompt || plugin.onboardingCompletionDeferred || plugin.onboardingFinishing || plugin.settings.onboardingCompletionChoice || plugin.unloading) return;
   const { Modal: Modal2, Notice: Notice2 } = deps;
   class CompletionModal extends Modal2 {
     onOpen() {
+      this.contentEl.addClass("cst-tour-finish");
       this.contentEl.createEl("h2", { text: "You’re ready to start!" });
-      this.contentEl.createEl("p", { text: "Start fresh to remove all cases in the owned General / Dr. Example folder, including cases you created for practice and edits you made. This also removes the owned Example template, its revisions, and the example surgeon profile and backend when the folder is empty. Or keep the examples to continue practicing." });
-      this.contentEl.createEl("p", { text: "General, shared images, and cases outside this example surgeon are kept. Removed content remains recoverable in Admin → Recovery.", cls: "cst-muted" });
       const canClean = canCleanOwnedExamples(plugin);
-      if (!canClean) this.contentEl.createEl("p", { text: "These examples were added by an earlier version or their locations have changed. Continue from here to keep them; remove unwanted cases individually using Delete. Automatic cleanup is unavailable so your notes and surgeon information stay safe.", cls: "cst-muted" });
+      this.contentEl.createEl("p", { text: "Continue from here keeps the examples and your edits." });
+      if (canClean) {
+        this.contentEl.createEl("p", { text: "Start fresh archives the cases below and all versions of the Example template, including your edits. If the folder is then empty, it also archives Dr. Example’s profile and records." });
+        this.contentEl.createEl("p", { text: "General, shared images and other surgeons’ cases stay in place. Find archives in Admin → Recovery.", cls: "cst-muted" });
+      } else {
+        this.contentEl.createEl("p", { text: "Start fresh is unavailable because these examples came from an earlier version or their locations changed. You can use Delete on individual cases.", cls: "cst-muted" });
+      }
+      const previewEl = this.contentEl.createDiv({ cls: "cst-onboarding-cleanup-preview" });
+      const summary = previewEl.createEl("p", { attr: { role: "status", id: "cst-onboarding-summary" } });
+      const paths = previewEl.createDiv();
       const actions = this.contentEl.createDiv({ cls: "cst-actions" });
       const fresh = actions.createEl("button", { text: "Start fresh", cls: "mod-cta" });
       fresh.disabled = true;
-      fresh.setAttribute("aria-describedby", "cst-onboarding-recommended");
-      if (canClean) this.contentEl.createEl("p", { text: "Recommended: start fresh with your own cases.", attr: { id: "cst-onboarding-recommended" }, cls: "cst-muted" });
+      if (canClean) fresh.setAttribute("aria-describedby", "cst-onboarding-summary");
+      else previewEl.hidden = true;
       const keep = actions.createEl("button", { text: "Continue from here" });
-      const previewEl = this.contentEl.createDiv({ cls: "cst-onboarding-cleanup-preview" });
       const loadPreview = async () => {
         this.preview = null;
         fresh.disabled = true;
-        previewEl.empty();
+        paths.empty();
         if (!canClean) return;
-        previewEl.createEl("p", { text: "Checking the cases included in Start fresh…" });
+        summary.textContent = "Checking the cases included in Start fresh…";
         try {
           const preview = await previewOnboardingCleanup(plugin, deps);
           if (plugin.onboardingCompletionPrompt !== this) return;
           this.preview = preview;
-          previewEl.empty();
-          previewEl.createEl("p", { text: `Start fresh will archive ${preview.caseCount} case${preview.caseCount === 1 ? "" : "s"}, including ${preview.practiceCaseCount} practice case${preview.practiceCaseCount === 1 ? "" : "s"}:` });
-          const list = previewEl.createEl("ul");
-          for (const path of preview.casePaths) list.createEl("li", { text: path });
-          if (preview.retainedCaseCount) previewEl.createEl("p", { text: `${preview.retainedCaseCount} previously archived case${preview.retainedCaseCount === 1 ? "" : "s"} now restored will be kept.` });
+          summary.textContent = `Start fresh will archive ${preview.caseCount} case${preview.caseCount === 1 ? "" : "s"}, including ${preview.practiceCaseCount} practice case${preview.practiceCaseCount === 1 ? "" : "s"}.`;
+          if (preview.casePaths.length) {
+            const list = paths.createEl("ul");
+            for (const path of preview.casePaths) list.createEl("li", { text: path });
+          }
+          if (preview.retainedCaseCount) paths.createEl("p", { text: `${preview.retainedCaseCount} previously archived case${preview.retainedCaseCount === 1 ? "" : "s"} now restored will be kept.` });
           fresh.disabled = this.running || false;
         } catch (error) {
           if (plugin.onboardingCompletionPrompt !== this) return;
-          previewEl.empty();
-          previewEl.createEl("p", { text: error.message || String(error), cls: "cst-muted" });
+          summary.textContent = error.message || String(error);
         }
       };
       const choose = async (choice) => {
-        if (this.running || choice === "fresh" && !this.preview) return;
+        if (plugin.onboardingCompletionPrompt !== this || this.running || choice === "fresh" && !this.preview) return;
         this.running = true;
         fresh.disabled = keep.disabled = true;
         try {
@@ -9551,13 +11110,183 @@ function openOnboardingCompletion(plugin, deps) {
       if (!this.running) super.close();
     }
     onClose() {
-      plugin.onboardingCompletionPrompt = null;
       this.contentEl.empty();
+      if (plugin.onboardingCompletionPrompt !== this) return;
+      plugin.onboardingCompletionPrompt = null;
+      if (!plugin.settings.onboardingCompletionChoice && !plugin.unloading) {
+        plugin.onboardingCompletionDeferred = true;
+        plugin.refreshOnboarding?.();
+      }
     }
   }
   const modal = new CompletionModal(plugin.app);
   plugin.onboardingCompletionPrompt = modal;
   modal.open();
+}
+
+// src/onboarding-guide.mjs
+function illustrate(parent4) {
+  const art = parent4.createDiv({ cls: "cst-tour-art", attr: { "aria-hidden": "true" } });
+  const panel = art.createDiv({ cls: "cst-tour-window" });
+  panel.createSpan({ cls: "cst-tour-window-bar" });
+  const cells = panel.createDiv({ cls: "cst-tour-cells" });
+  for (let i = 0; i < 4; i++) cells.createSpan();
+  art.createSpan({ cls: "cst-tour-ripple" });
+  art.createSpan({ cls: "cst-tour-pointer" });
+}
+function instructions(plugin, view, step, example) {
+  const { specialty, surgeon } = example;
+  const route = (specialty2 = "", surgeon2 = "") => {
+    const target = { specialty: specialty2, surgeon: surgeon2, query: "" };
+    return view ? view.requestRoute(target) : plugin.activateSidebar(target);
+  };
+  const chip = () => Array.from(view?.chipsEl?.children || []).find((node) => node.textContent === specialty);
+  const row = () => Array.from(view?.bodyEl?.querySelectorAll?.(".cst-app-surgeon-wrap .cst-app-row") || []).find((node) => node.querySelector(".cst-app-row-title")?.textContent === surgeon);
+  const specialtyStep = () => ({
+    title: "Start with a specialty",
+    text: "Open " + specialty + " to find your example surgeon.",
+    button: "Open " + specialty,
+    run: () => route(specialty),
+    target: chip()
+  });
+  switch (step) {
+    case "home":
+      return {
+        title: "Find your way around",
+        text: "Home brings you back to specialties and recent cases.",
+        button: "Go to Home",
+        run: () => route(),
+        target: view?.homeButton
+      };
+    case "hierarchy":
+      return specialtyStep();
+    case "profile": {
+      if (view?.specialty !== specialty) return specialtyStep();
+      const available = view?.surgeon !== surgeon;
+      return {
+        title: "Meet your example surgeon",
+        text: available ? "Open the profile to see glove and gown preferences." : "This profile is still loading. Wait for Sync and try again.",
+        button: available ? "Open " + surgeon : "Retry profile",
+        run: () => route(specialty, surgeon),
+        target: row()
+      };
+    }
+    case "templateEdit": {
+      const practice = plugin.tourTemplate?.();
+      return {
+        title: "Try editing a template",
+        text: practice ? "Add a line to the Example template. Return to CST Notes after it saves." : "Choose a template, edit a line and return to CST Notes after it saves.",
+        button: practice ? "Edit example template" : "Open templates",
+        run: () => plugin.openTourTemplate(),
+        target: view?.contentEl?.querySelector?.(".cst-app-actions button")
+      };
+    }
+    case "caseEdit": {
+      const existing = plugin.tourPracticeCase?.();
+      return {
+        title: existing ? "Finish your case" : "Create a practice case",
+        text: existing ? "Add a line to the case you created, then return to CST Notes." : "Give the case a name, choose Create and add a line to the note.",
+        button: existing ? "Edit your case" : "New practice case",
+        run: () => existing ? plugin.openTourCase(existing) : plugin.openNewCase(specialty, surgeon, { guided: true }),
+        target: view?.newCaseButton
+      };
+    }
+    case "admin":
+      return {
+        title: "Find your tools",
+        text: "Admin is where you manage templates, settings and recovery.",
+        button: "Open Admin",
+        run: () => plugin.openAdmin(),
+        target: view?.contentEl?.querySelector?.(".cst-app-admin")
+      };
+    default:
+      return {
+        title: "You’ve completed the tour",
+        text: "Choose whether to keep your practice notes or archive them.",
+        button: "Finish tour",
+        run: () => {
+          plugin.onboardingCompletionDeferred = false;
+          plugin.refreshOnboarding();
+        }
+      };
+  }
+}
+function mountTour(plugin, host, onHide) {
+  const card = host.createDiv({ cls: "cst-onboarding-card cst-tour" });
+  const status = card.createDiv({ cls: "cst-tour-status" });
+  const heading2 = status.createEl("h3");
+  const progress = status.createEl("progress", { attr: { "aria-label": "Getting started progress" } });
+  progress.max = plugin.onboardingTasks().length;
+  const main = card.createDiv({ cls: "cst-tour-main" });
+  const drawing = main.createDiv({ cls: "cst-tour-drawing" });
+  const copy = main.createDiv({ cls: "cst-tour-copy", attr: { "aria-live": "polite", "aria-atomic": "true" } });
+  const title = copy.createEl("strong"), hint = copy.createEl("p");
+  const next = main.createEl("button", { cls: "mod-cta cst-tour-next", attr: { type: "button" } });
+  const footer3 = card.createDiv({ cls: "cst-tour-footer" });
+  const details = footer3.createEl("details");
+  details.createEl("summary", { text: "All steps" });
+  const list = details.createEl("ol");
+  const rows = new Map(plugin.onboardingTasks().map(([key5]) => [key5, list.createEl("li", { attr: { "data-onboarding-task": key5 } })]));
+  details.createEl("p", { text: 'On mobile, swipe down on a note to reopen CST Notes. If the Command Palette appears, search for "CST Notes: Open CST app". On desktop, use the Kelly icon in the ribbon.', cls: "cst-muted" });
+  const hide = footer3.createEl("button", { text: "Hide checklist", cls: "cst-tour-hide", attr: { type: "button" } });
+  hide.onclick = onHide;
+  let previous, running = false;
+  const change = (el, text2) => {
+    if (el.textContent !== text2) el.textContent = text2;
+  };
+  host.updateTour = () => {
+    const tasks = plugin.onboardingTasks();
+    const completed = (key6) => plugin.settings.onboardingCompleted?.[key6] === true;
+    const count = tasks.filter(([key6]) => completed(key6)).length;
+    const key5 = tasks.find(([id3]) => !completed(id3))?.[0] || "finish";
+    const view = host.cstTourView, example = plugin.tourExample();
+    const action = instructions(plugin, view, key5, example);
+    const visible = !view?.query?.trim() && (!view?.specialty || view.specialty === example.specialty) && (!view?.surgeon || view.surgeon === example.surgeon);
+    card.hidden = !visible;
+    const target = visible ? action.target : null;
+    if (host.cstTarget !== target) {
+      host.cstTarget?.classList.remove("cst-tour-target");
+      target?.classList.add("cst-tour-target");
+      host.cstTarget = target;
+    }
+    const id2 = [key5, count, action.button, action.text, example.specialty, example.surgeon].join("\n");
+    if (previous === id2) return;
+    previous = id2;
+    drawing.empty();
+    illustrate(drawing);
+    card.setAttribute("data-step", key5);
+    change(heading2, "Getting started — " + count + " of " + tasks.length + " complete");
+    progress.value = count;
+    change(title, action.title);
+    change(hint, action.text);
+    change(next, action.button);
+    for (const [id3, label, tip] of tasks) {
+      const row = rows.get(id3);
+      row.setAttribute("data-done", String(completed(id3)));
+      if (label && tip) change(row, (completed(id3) ? "✓ " : "") + label + " — " + tip);
+    }
+  };
+  next.onclick = () => {
+    if (running || !plugin.exampleCase() || plugin.settings.onboardingDismissed) return;
+    running = true;
+    next.setAttribute("aria-busy", "true");
+    plugin.navigateFromUI("Continue onboarding", async () => {
+      try {
+        const key5 = plugin.onboardingTasks().find(([id2]) => plugin.settings.onboardingCompleted?.[id2] !== true)?.[0] || "finish";
+        await instructions(plugin, host.cstTourView, key5, plugin.tourExample()).run();
+      } finally {
+        running = false;
+        next.setAttribute("aria-busy", "false");
+      }
+    });
+  };
+  host.updateTour();
+}
+function clearTour(host) {
+  host.cstTarget?.classList.remove("cst-tour-target");
+  host.cstTarget = null;
+  host.updateTour = null;
+  host.empty();
 }
 
 // src/main.js
@@ -9578,12 +11307,11 @@ var {
   setIcon,
   addIcon
 } = require("obsidian");
-var PLUGIN_VERSION = "0.1.19";
+var PLUGIN_VERSION = "0.2.0";
 var Modal = class extends ObsidianModal {
   constructor(...args) {
     super(...args);
     this.modalEl?.addClass?.("cst-accessible-modal");
-    this.contentEl?.addEventListener?.("keydown", exitSingleLineOnEnter);
   }
   open() {
     const result = super.open();
@@ -9614,7 +11342,7 @@ var MIGRATION_STATE_LANG = "cst-migration-state";
 var VIEW_TYPE_CST_SIDEBAR = "cst-notes-sidebar";
 var MIGRATION_AUTOFILL_ENGINE_VERSION = 4;
 var VERIFICATION_BUCKET_MS = 24 * 60 * 60 * 1e3;
-var DEFAULT_SPECIALTIES = ["Ortho", "Spine", "General", "GU", "GYN", "ENT", "Vascular", "Plastics"];
+var DEFAULT_SPECIALTIES = ["Ortho", "Spine", "General", "Urology", "GYN", "ENT", "Vascular", "Plastics"];
 var DEFAULT_SETTINGS = {
   initialized: false,
   contentRoot: "CST Notes/Specialties",
@@ -9707,17 +11435,17 @@ function setFrontmatterScalars(text2, fields, removeKeys = []) {
     seen.add(match[1]);
     return [`${match[1]}: ${frontmatterScalar(entries.get(match[1]))}`];
   });
-  for (const [key4, fieldValue] of entries) {
-    if (!seen.has(key4)) lines.push(`${key4}: ${frontmatterScalar(fieldValue)}`);
+  for (const [key5, fieldValue] of entries) {
+    if (!seen.has(key5)) lines.push(`${key5}: ${frontmatterScalar(fieldValue)}`);
   }
   return `${bom}---${newline}${lines.join(newline)}${lines.length ? newline : ""}---${newline}${tail}`;
 }
-function frontmatterTopLevelScalar(text2, key4) {
+function frontmatterTopLevelScalar(text2, key5) {
   const block = frontmatterBlock(text2);
   if (!block) return "";
   for (const line of block.text.replace(/^\uFEFF?---\r?\n/, "").split(/\r?\n/)) {
     const match = /^([A-Za-z0-9_-]+)\s*:\s*(.*?)\s*$/.exec(line);
-    if (!match || match[1] !== key4) continue;
+    if (!match || match[1] !== key5) continue;
     const value = String(match[2] || "").trim();
     return /^(?:null|~|""|'')$/i.test(value) ? "" : value;
   }
@@ -9845,6 +11573,18 @@ function associatePreviousLabel(parent4, control) {
   }
   return control;
 }
+function cstIcon(parent4, name, cls = "cst-app-symbol") {
+  if (typeof setIcon !== "function") return;
+  const icon = parent4.createSpan({ cls, attr: { "aria-hidden": "true" } });
+  setIcon(icon, name);
+  if (name === "cst-open-kelly") scopeKellyIcons?.(icon);
+  parent4.prepend(icon);
+}
+function cstBrand(parent4, cls) {
+  const title = parent4.createDiv({ cls: "cst-app-brand " + cls });
+  title.createSpan({ text: "CST Notes" });
+  cstIcon(title, "cst-open-kelly", "cst-app-mark");
+}
 function makeInput(parent4, opts = {}) {
   const input = associatePreviousLabel(parent4, parent4.createEl("input"));
   input.type = opts.type || "text";
@@ -9852,15 +11592,7 @@ function makeInput(parent4, opts = {}) {
   if (opts.placeholder) input.placeholder = String(opts.placeholder);
   if (opts.ariaLabel) input.setAttribute("aria-label", String(opts.ariaLabel));
   else if (opts.placeholder && !input.labels?.length) input.setAttribute("aria-label", String(opts.placeholder));
-  input.addEventListener("keydown", exitSingleLineOnEnter);
-  return input;
-}
-function blurOnEnter(input) {
-  input.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
-    event.preventDefault();
-    input.blur();
-  });
+  bindFieldExit(input);
   return input;
 }
 function makeSelect(parent4, ariaLabel = "") {
@@ -9888,7 +11620,7 @@ function wireTextareaSearch(input, editor, button, status) {
     }
     const line = haystack.slice(0, index).split("\n").length;
     nextStart = advance ? index + Math.max(needle.length, 1) : 0;
-    status.setText(`Match on line ${line}. Press Enter or Find Next to jump.`);
+    status.setText(`Match on line ${line}. Choose Find Next to jump.`);
     return index;
   };
   const jump = () => {
@@ -9900,11 +11632,6 @@ function wireTextareaSearch(input, editor, button, status) {
   input.oninput = () => {
     nextStart = 0;
     locate(false);
-  };
-  input.onkeydown = (event) => {
-    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
-    event.preventDefault();
-    jump();
   };
   button.onclick = jump;
 }
@@ -9963,155 +11690,7 @@ function contextFromPath(path, root) {
     parts
   };
 }
-function sectionBody(templateName, extras = {}) {
-  const lines = [];
-  const push = (heading, hint = "") => {
-    lines.push(`## ${heading}`, "");
-    if (hint) lines.push(`<!-- ${hint} -->`, "");
-    const extra = extras[heading];
-    if (extra) {
-      for (const h of extra) lines.push(`### ${h}`, "", "");
-    }
-  };
-  if (templateName === "General") lines.push("#### PA", "");
-  push("Case", `${templateName} case-specific overview`);
-  push("Position");
-  push("Tips");
-  push("Drape");
-  push("Mayo");
-  push("Basin");
-  push("Back Table");
-  push("Trays", "", extras);
-  push("Sutures");
-  push("Mayo Flow");
-  push("Dressings");
-  push("Notes");
-  return lines.join("\n").trim() + "\n";
-}
-function defaultTemplates() {
-  return {
-    "_Default.md": sectionBody("Default"),
-    "Ortho.md": sectionBody("Ortho", {
-      "Trays": ["Power", "Fluoro", "Navigation / Robot", "Implants"]
-    }),
-    "General.md": sectionBody("General", {
-      "Trays": ["Equipment"]
-    }),
-    "GU.md": sectionBody("GU", {
-      "Basin": ["Scope / Camera", "Irrigation"],
-      "Trays": ["Equipment", "Specimens", "Drains / Catheters"]
-    }),
-    "GYN.md": sectionBody("GYN", {
-      "Drape": ["Vaginal Setup", "Abdominal / Robotic Setup"],
-      "Trays": ["Equipment", "Specimens", "Drains / Catheters"]
-    }),
-    "ENT.md": sectionBody("ENT", {
-      "Position": ["Head / Facial Setup"],
-      "Trays": ["Scope / Microscope", "Equipment", "Specimens", "Packing / Drains"]
-    }),
-    "Vascular.md": sectionBody("Vascular", {
-      "Trays": ["Vascular Setup", "Equipment", "Vessels / Grafts / Patches", "Drains"]
-    }),
-    "Plastics.md": sectionBody("Plastics", {
-      "Trays": ["Equipment", "Specimens / Tissue", "Drains"]
-    }),
-    "Spine/Cervical.md": sectionBody("Spine Cervical", {
-      "Trays": ["Retractors", "Kerrisons", "Karlins", "Power", "Fluoro / Navigation", "Implants"]
-    }),
-    "Spine/Lumbar.md": sectionBody("Spine Lumbar", {
-      "Trays": ["Retractors", "Kerrisons", "Karlins", "Power", "Fluoro / Navigation", "Implants"]
-    }),
-    "Spine/Thoracic.md": sectionBody("Spine Thoracic", {
-      "Trays": ["Retractors", "Kerrisons", "Karlins", "Power", "Fluoro / Navigation", "Implants"]
-    })
-  };
-}
-function upgradeTemplateBodyV016(templatePath, text2) {
-  const source = String(text2 || "");
-  const newline = source.includes("\r\n") ? "\r\n" : "\n";
-  const normalized = source.replace(/\r\n/g, "\n");
-  const hadFinalNewline = normalized.endsWith("\n");
-  const lines = normalized.split("\n");
-  if (hadFinalNewline) lines.pop();
-  const sections2 = [{ label: "", heading: "", lines: [] }];
-  let current = sections2[0];
-  for (const line of lines) {
-    const match = /^##\s+(.+?)\s*$/.exec(line);
-    if (match) {
-      current = { label: match[1].trim(), heading: line, lines: [] };
-      sections2.push(current);
-    } else {
-      current.lines.push(line);
-    }
-  }
-  const labelKey = (section) => String(section.label || "").toLowerCase();
-  const trimBlankLines = (values) => {
-    const copy = [...values];
-    while (copy.length && !copy[0].trim()) copy.shift();
-    while (copy.length && !copy[copy.length - 1].trim()) copy.pop();
-    return copy;
-  };
-  const singular = sections2.filter((section) => labelKey(section) === "dressing");
-  const plural = sections2.find((section) => labelKey(section) === "dressings");
-  let updated = sections2;
-  if (singular.length && plural) {
-    const moved = singular.map((section) => trimBlankLines(section.lines)).filter((body) => body.length);
-    const existing = trimBlankLines(plural.lines);
-    plural.lines = [
-      "",
-      ...moved.flatMap((body, index) => [...index ? [""] : [], ...body]),
-      ...moved.length && existing.length ? [""] : [],
-      ...existing,
-      ""
-    ];
-    updated = sections2.filter((section) => !singular.includes(section));
-  } else if (singular.length) {
-    const first = singular[0];
-    first.label = "Dressings";
-    first.heading = "## Dressings";
-    for (const extra of singular.slice(1)) {
-      const body = trimBlankLines(extra.lines);
-      if (body.length) first.lines.push("", ...body);
-    }
-    updated = sections2.filter((section) => !singular.slice(1).includes(section));
-  }
-  const isGeneral = /(^|\/)General\.md$/i.test(normalizePath(String(templatePath || "")));
-  if (isGeneral && !updated.some((section) => labelKey(section) === "pa")) {
-    const tipsIndex = updated.findIndex((section) => labelKey(section) === "tips");
-    const insertAt = tipsIndex >= 0 ? tipsIndex : Math.min(1, updated.length);
-    updated.splice(insertAt, 0, { label: "PA", heading: "## PA", lines: [""] });
-  }
-  const output = updated.flatMap((section) => section.heading ? [section.heading, ...section.lines] : section.lines).join("\n");
-  return (output + (hadFinalNewline ? "\n" : "")).replace(/\n/g, newline);
-}
-function generalPAFirst(templatePath, text2) {
-  if (!/(?:^|\/)General\.md$/i.test(templatePath)) return text2;
-  const newline = text2.includes("\r\n") ? "\r\n" : "\n";
-  const normalized = text2.replace(/\r\n/g, "\n");
-  const fm = normalized.match(/^---\n[\s\S]*?\n---(?:\n|$)/)?.[0] || "";
-  const lines = normalized.slice(fm.length).split("\n");
-  const kept = [], content = [];
-  let inPA = false, paDepth = 0, fence = null;
-  for (const line of lines) {
-    const token = line.match(/^\s{0,3}(`{3,}|~{3,})/)?.[1];
-    if (token) {
-      if (!fence) fence = token;
-      else if (token[0] === fence[0] && token.length >= fence.length && line.trim() === token) fence = null;
-      (inPA ? content : kept).push(line);
-      continue;
-    }
-    const heading = !fence && line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
-    if (heading && inPA && heading[1].length <= paDepth) inPA = false;
-    if (heading && /^PA\s*:?$/i.test(heading[2])) {
-      inPA = true;
-      paDepth = heading[1].length;
-      continue;
-    }
-    (inPA ? content : kept).push(line);
-  }
-  const body = content.join("\n").trim();
-  return (fm + "#### PA\n\n" + (body ? body + "\n\n" : "") + kept.join("\n").replace(/^\n+/, "")).replace(/\n/g, newline);
-}
+var STOCK_TEMPLATE_REVISION = 2;
 function compareCSTNames(a, b) {
   const left = String(a), right = String(b);
   return left.localeCompare(right, "en", { sensitivity: "base", numeric: false }) || left.localeCompare(right, "en");
@@ -10138,6 +11717,7 @@ var CSTNotesPlugin = class extends Plugin {
     this.graphRebuildRequested = false;
     this.graphRebuildTimer = null;
     this.startupTimer = null;
+    this.firstRunPrompted = false;
     this.sidebarActivationPromise = null;
     this.sidebarActivationTarget = null;
     this.sidebarActivationTargetRevision = 0;
@@ -10164,13 +11744,19 @@ var CSTNotesPlugin = class extends Plugin {
     });
     this.registerView(VIEW_TYPE_CST_SIDEBAR, (leaf3) => new CSTSidebarView(leaf3, this));
     addIcon?.("cst-open-kelly", KELLY_ICON);
-    this.addRibbonIcon("plus-circle", "CST: New Case", () => this.openNewCase());
-    this.addRibbonIcon("cst-open-kelly", "CST: Open App", () => this.navigateFromUI("Open CST app", () => this.activateSidebar()));
-    this.addRibbonIcon("settings", "CST: Open Admin", () => this.navigateFromUI("Open CST Admin", () => this.openAdmin()));
-    this.addCommand({ id: "new-case", name: "New Case", callback: () => this.openNewCase() });
-    this.addCommand({ id: "quick-case", name: "Quick Case", callback: () => new QuickCaseModal(this).open() });
-    this.addCommand({ id: "new-surgeon", name: "New Surgeon", callback: () => this.openNewSurgeon() });
-    this.addCommand({ id: "new-specialty", name: "New Specialty", callback: () => new NewSpecialtyModal(this).open() });
+    const newCase = () => this.withSetup(() => this.openNewCase());
+    const openApp = () => this.withSetup(() => this.navigateFromUI("Open CST app", () => {
+      this.cancelHomePull();
+      return this.activateSidebar();
+    }));
+    const openAdmin = () => this.withSetup(() => this.navigateFromUI("Open CST Admin", () => this.openAdmin()));
+    this.addRibbonIcon("plus-circle", "CST: New Case", newCase);
+    this.addRibbonIcon("cst-open-kelly", "CST: Open App", openApp);
+    this.addRibbonIcon("settings", "CST: Open Admin", openAdmin);
+    this.addCommand({ id: "new-case", name: "New Case", callback: newCase });
+    this.addCommand({ id: "quick-case", name: "Quick Case", callback: () => this.withSetup(() => new QuickCaseModal(this).open()) });
+    this.addCommand({ id: "new-surgeon", name: "New Surgeon", callback: () => this.withSetup(() => this.openNewSurgeon()) });
+    this.addCommand({ id: "new-specialty", name: "New Specialty", callback: () => this.withSetup(() => new NewSpecialtyModal(this).open()) });
     this.addCommand({
       id: "delete-current-case",
       name: "Delete current case",
@@ -10181,9 +11767,13 @@ var CSTNotesPlugin = class extends Plugin {
         return available;
       }
     });
-    this.addCommand({ id: "initialize", name: "Initialize / repair installation", callback: () => new SetupModal(this, true).open() });
-    this.addCommand({ id: "open-admin", name: "Open Admin", callback: () => this.navigateFromUI("Open CST Admin", () => this.openAdmin()) });
-    this.addCommand({ id: "open-app", name: "Open CST app", callback: () => this.navigateFromUI("Open CST app", () => this.activateSidebar()) });
+    this.addCommand({ id: "initialize", name: "Initialize / repair installation", callback: () => this.openSetup() });
+    this.addCommand({ id: "open-admin", name: "Open Admin", callback: openAdmin });
+    this.addCommand({ id: "open-app", name: "Open CST app", callback: () => {
+      if (!Platform.isMobile || this.app.vault.getConfig?.("mobilePullAction") !== `${this.manifest?.id || "cst-notes"}:open-app`) return openApp();
+      return this.withSetup(() => this.navigateFromUI("Open CST app", () => this.handleHomePull()));
+    } });
+    this.addCommand({ id: "home", name: "Go to CST Notes Home", callback: () => this.withSetup(() => this.navigateFromUI("Go to Home", () => this.activateSidebarAt())) });
     this.addCommand({ id: "rebuild-graph", name: "Rebuild graph", callback: () => this.runAdminAction("Rebuild Graph", async () => {
       if (!await this.quickStructureCheck()) return false;
       await this.rebuildGraph();
@@ -10203,8 +11793,8 @@ var CSTNotesPlugin = class extends Plugin {
     this.registerMarkdownCodeBlockProcessor("cst-onboarding", async (_src, el) => this.renderOnboardingAdmin(el));
     this.registerMarkdownPostProcessor(async (el, ctx) => {
       const path = normalizePath(ctx.sourcePath || "");
-      if (path === this.p("Admin/Images.md")) return;
       if (!path.startsWith(this.p() + "/") || path.startsWith(this.p("Admin/Backups") + "/") || path.startsWith(this.p("_Graph/Surgeons") + "/")) return;
+      if (isFeaturePage(this, path)) return;
       const section = ctx.getSectionInfo?.(el);
       if (!section || el.querySelector(".cst-admin-home")) return;
       if (section.lineStart !== 0) {
@@ -10226,16 +11816,16 @@ var CSTNotesPlugin = class extends Plugin {
       const nav = el.createDiv({ cls: "cst-admin-home" });
       el.prepend(nav);
       this.addHomeButton(nav);
-      if (path === this.p("Admin/Admin.md")) {
-        const onboarding = nav.createEl("button", { text: "Onboarding" });
-        onboarding.onclick = () => this.navigateFromUI("Onboarding", () => this.openPath(this.p("Admin/Onboarding.md")));
-      }
     });
     this.registerMarkdownCodeBlockProcessor(CASE_HEADER_LANG, async (_src, el, ctx) => this.renderCaseHeaderBlock(el, ctx));
     this.registerMarkdownCodeBlockProcessor(LAUNCHER_LANG, async (_src, el) => this.renderLauncher(el));
     this.registerMarkdownCodeBlockProcessor("cst-registry-data", async (_src, el) => {
       el.empty();
       el.createEl("p", { text: "CST surgeon registry — managed automatically.", cls: "cst-muted" });
+    });
+    this.registerMarkdownCodeBlockProcessor("cst-pa-data", async (_src, el) => {
+      el.empty();
+      el.createEl("p", { text: "Open Admin → PA library to edit names and glove preferences. Manage links from a surgeon profile.", cls: "cst-muted" });
     });
     this.registerMarkdownCodeBlockProcessor("cst-root-dashboard", async (_src, el) => this.renderRootDashboard(el));
     this.registerMarkdownCodeBlockProcessor("cst-specialty-dashboard", async (_src, el, ctx) => this.renderSpecialtyDashboard(el, ctx));
@@ -10255,10 +11845,22 @@ var CSTNotesPlugin = class extends Plugin {
     this.registerMarkdownCodeBlockProcessor("cst-admin-migrations", async (_src, el) => this.renderMigrations(el));
     this.registerMarkdownCodeBlockProcessor("cst-admin-config", async (_src, el) => this.renderConfig(el));
     this.registerEvent(this.app.workspace.on("file-open", () => this.updateManagedBodyClass()));
+    for (const event of ["create", "modify", "rename", "delete"]) {
+      this.registerEvent(this.app.vault.on(event, (file) => this.caseDirectory?.invalidate(file)));
+    }
     this.registerEvent(this.app.workspace.on("file-open", (file) => {
+      if (!this.unloading && this.caseContext(file)) {
+        this.getCaseDirectory().recordOpen(file).catch(() => {
+          this.caseDirectory?.invalidate(file);
+        });
+      }
+    }));
+    this.registerEvent(this.app.workspace.on("file-open", (file) => {
+      if (file) this.cancelHomePull();
       this.trackOnboardingFile(file).catch((error) => console.error("CST onboarding", error));
     }));
-    this.registerEvent(this.app.workspace.on("active-leaf-change", () => {
+    this.registerEvent(this.app.workspace.on("active-leaf-change", (leaf3) => {
+      if (this.pendingHomePull && leaf3 !== this.pendingHomePull.leaf) this.cancelHomePull();
       this.updateManagedBodyClass();
       this.refreshOnboarding();
     }));
@@ -10272,11 +11874,6 @@ var CSTNotesPlugin = class extends Plugin {
         if (result.unsupported.length) console.warn("CST Notes retained navigation fallback:", result.unsupported.join(", "));
       });
       this.registerEvent(this.app.vault.on("config-changed", () => this.refreshNavigationPreference()));
-      for (const doc of this.workspaceDocuments()) {
-        this.registerDomEvent?.(doc, "keydown", (event) => {
-          if (event.target?.closest?.(".cst-profile-card, .cst-live-header, .cst-settings-editor, .cst-app-view, .cst-managed-leaf")) exitSingleLineOnEnter(event);
-        });
-      }
       this.registerEvent(this.app.vault.on("create", (file) => this.dispatchVaultEvent("create", () => this.onCreated(file))));
       this.registerEvent(this.app.vault.on("modify", (file) => this.onModified(file)));
       this.registerEvent(this.app.vault.on("rename", (file, oldPath) => this.dispatchVaultEvent("rename", () => this.onRenamed(file, oldPath))));
@@ -10299,7 +11896,8 @@ var CSTNotesPlugin = class extends Plugin {
             new Notice("CST Notes reset needs review. Open Admin → Recovery before resuming automatic work.");
             return;
           }
-          if (!this.settings.initialized) new SetupModal(this, false).open();
+          if (this.firstRunPrompted) return;
+          if (!this.settings.initialized) this.openSetup();
           else {
             const ready = await this.quickStructureCheck({ allowMissingRegistryForMigration: true });
             if (this.unloading) return;
@@ -10330,6 +11928,10 @@ var CSTNotesPlugin = class extends Plugin {
     });
   }
   onunload() {
+    this.cancelHomePull();
+    this.tourEditor?.bar.remove();
+    this.onboardingHosts?.clear();
+    if (this.setupModal && !this.setupModal.running) this.setupModal.close();
     if (this.onboardingUpdateTimer) window.clearTimeout(this.onboardingUpdateTimer);
     this.onboardingUpdateTimer = null;
     for (const doc of this.workspaceDocuments()) doc.body?.classList?.remove("cst-mobile-shortcuts-ready");
@@ -10370,10 +11972,107 @@ var CSTNotesPlugin = class extends Plugin {
     const file = this.exampleFile;
     return file instanceof TFile && this.isCasePath(file.path) && this.app.vault.getAbstractFileByPath(file.path) === file ? file : null;
   }
+  tourExample() {
+    const file = this.exampleCase();
+    const example = file instanceof TFile ? this.caseContext(file) : null;
+    return { specialty: example?.specialty || "General", surgeon: example?.surgeon || "Dr. Example" };
+  }
+  tourTemplate() {
+    const owned = this.settings.onboardingExample;
+    if (!owned?.token || owned.templatePath !== this.p("_Templates/Cases/Example.md")) return null;
+    const template = this.app.vault.getAbstractFileByPath(owned.templatePath);
+    return template instanceof TFile ? template : null;
+  }
+  tourPracticeCase() {
+    const practice = this.onboardingPractice;
+    if (!practice || !this.settings.onboardingCreatedCases?.includes(practice.id)) return null;
+    return this.app.vault.getAbstractFileByPath(practice.file.path) === practice.file ? practice.file : null;
+  }
+  async openTourTemplate() {
+    const file = this.tourTemplate();
+    if (!file) return this.openPath(this.p("Admin/Backend/Templates.md"));
+    const owned = this.settings.onboardingExample;
+    const text2 = await this.app.vault.read(file);
+    const token = owned.token;
+    const marker = "<!-- cst-example-template: " + token + " -->";
+    if (this.tourTemplate() !== file || this.settings.onboardingExample !== owned || text2.split(/\r?\n/, 1)[0] !== marker) {
+      throw new Error("The example template changed. Check Sync or choose a template from Templates.");
+    }
+    await this.openTourEditor(file, "templateEdit", (current) => this.settings.onboardingExample === owned && owned.token === token && this.tourTemplate() === file && current.split(/\r?\n/, 1)[0] === marker);
+  }
+  async openTourCase(file) {
+    if (!file || this.tourPracticeCase() !== file) return;
+    const fm = parseFrontmatterObject(await this.app.vault.read(file));
+    if (this.tourPracticeCase() !== file || fm.cst_id !== this.onboardingPractice.id || !this.isCasePath(file.path)) {
+      throw new Error("The practice case changed. Reopen the case from Home.");
+    }
+    await this.openTourEditor(file, "caseEdit", (current) => this.tourPracticeCase() === file && this.isCasePath(file.path) && parseFrontmatterObject(current).cst_id === fm.cst_id);
+  }
+  // Only explicit tour actions open an editor. Its return control belongs to
+  // this leaf alone, outside the note and its editable Markdown.
+  async openTourEditor(file, step, matches) {
+    const session = this.exampleCase(), path = file.path;
+    if (!session || this.settings.onboardingDismissed || this.onboardingDone()) return;
+    const baseline = await this.trackOnboardingFile(file);
+    if (this.unloading || this.settings.onboardingDismissed || this.exampleCase() !== session || this.onboardingDone()) return;
+    if (path !== file.path || this.app.vault.getAbstractFileByPath(path) !== file || typeof baseline !== "string" || !matches(baseline)) throw new Error("This practice note changed. Check Sync and try again.");
+    const leaf3 = await this.openFile(file, { state: { mode: "source" } });
+    const view = leaf3?.view;
+    if (view?.file !== file || !view.contentEl?.parentElement || this.unloading || this.settings.onboardingDismissed || this.exampleCase() !== session || this.onboardingDone()) return;
+    this.tourEditor?.bar.remove();
+    const bar = view.contentEl.parentElement.createDiv({ cls: "cst-tour-editor" });
+    view.contentEl.before(bar);
+    const hint = bar.createSpan({ text: "Add a line. It saves automatically.", attr: { role: "status" } });
+    const back = bar.createEl("button", { text: "Back to tour" });
+    this.tourEditor = { file, leaf: leaf3, view, bar, hint, back, step };
+    this.updateTourEditor();
+    const editor = view.editor;
+    const cursor = editor?.getCursor?.();
+    const beforeTitle = step === "caseEdit" && cursor?.line > 0 && editor.getLine(cursor.line - 1) === "---" && !editor.getLine(cursor.line) && /^# /.test(editor.getLine(cursor.line + 1));
+    if ((cursor?.line === 0 || beforeTitle) && !cursor.ch && !editor.somethingSelected?.()) {
+      const line = editor.lastLine();
+      const end = { line, ch: editor.getLine(line).length };
+      editor.setCursor(end);
+      editor.scrollIntoView({ from: end, to: end }, true);
+      if (!Platform.isMobile) editor.focus();
+    }
+    back.onclick = () => this.navigateFromUI("Return to tour", async () => {
+      const current = () => this.tourEditor?.back === back && leaf3.view === view && view.file === file && !this.unloading && !this.settings.onboardingDismissed && this.exampleCase() === session;
+      if (back.disabled || !current()) return;
+      back.disabled = true;
+      try {
+        await view.save?.();
+        if (!current()) return;
+        await this.trackOnboardingFile(file, true);
+        if (!current() || this.onboardingCompletionPrompt) return;
+        await this.activateSidebar({ specialty: "", surgeon: "", query: "" });
+      } finally {
+        back.disabled = false;
+      }
+    });
+  }
+  updateTourEditor() {
+    const ui = this.tourEditor;
+    if (!ui) return;
+    if (!ui.bar.isConnected || ui.leaf.view !== ui.view || ui.view.file !== ui.file || this.settings.onboardingDismissed || !this.exampleCase() || this.settings.onboardingCompletionChoice) {
+      ui.bar.remove();
+      this.tourEditor = null;
+    } else if (this.settings.onboardingCompleted?.[ui.step] && !ui.saved) {
+      ui.saved = true;
+      ui.hint.setText(ui.step === "templateEdit" ? "Template edit saved." : "Case edit saved.");
+      ui.back.addClass("mod-cta");
+    }
+  }
+  onboardingMode() {
+    if ((this.onboardingWelcomeUntil || 0) > Date.now()) return "welcome";
+    if (!this.exampleCase() || this.settings.onboardingDismissed) return "hidden";
+    const state = this.onboardingCompletionState();
+    if (state.completed) return this.showCompletedOnboarding ? state.keptExamples ? "completed-kept" : "completed-fresh" : "hidden";
+    if (state.checklistComplete && !this.onboardingCompletionDeferred) return "hidden";
+    return "checklist";
+  }
   onboardingTasks() {
-    const exampleFile = this.exampleCase();
-    const example = exampleFile instanceof TFile ? this.caseContext(exampleFile) : null;
-    const specialty = example?.specialty || "General", surgeon = example?.surgeon || "Dr. Example";
+    const { specialty, surgeon } = this.tourExample();
     const exampleTemplate = this.app?.vault?.getAbstractFileByPath?.(this.p("_Templates/Cases/Example.md"));
     return [
       ["home", "Open CST Notes", "Tap a Home button or search for CST Notes: Open CST app."],
@@ -10381,13 +12080,13 @@ var CSTNotesPlugin = class extends Plugin {
       ["profile", "View a surgeon profile", `Open ${surgeon} to see the live surgeon profile.`],
       ["templateEdit", "View and edit a template", exampleTemplate instanceof TFile ? "Tap Templates, open Example template, and make an edit." : "Tap Templates, open a template, and make an edit."],
       ["caseEdit", "Create and edit a case", "Open a specialty and surgeon, tap New case, then edit your case."],
-      ["admin", "Open Admin", "Tap Admin at the bottom of the CST Notes app screen."]
+      ["admin", "Open Admin", "Tap the settings gear above search to open Admin."]
     ];
   }
   onboardingCompletionState() {
     const choice = this.settings.onboardingCompletionChoice;
     const keptExamples = choice === "continue";
-    const checklistComplete = this.onboardingTasks().every(([key4]) => this.settings.onboardingCompleted?.[key4] === true);
+    const checklistComplete = this.onboardingTasks().every(([key5]) => this.settings.onboardingCompleted?.[key5] === true);
     return { completed: keptExamples || choice === "fresh" && checklistComplete, keptExamples, checklistComplete };
   }
   onboardingDone() {
@@ -10417,9 +12116,9 @@ var CSTNotesPlugin = class extends Plugin {
     this.exampleFile = found;
     this.refreshOnboarding();
   }
-  completeOnboarding(key4) {
-    if (!this.exampleCase() || this.onboardingDone() || this.settings.onboardingCompleted?.[key4]) return;
-    this.settings.onboardingCompleted = { ...this.settings.onboardingCompleted, [key4]: true };
+  completeOnboarding(key5) {
+    if (!this.exampleCase() || this.settings.onboardingDismissed || this.onboardingDone() || this.settings.onboardingCompleted?.[key5]) return;
+    this.settings.onboardingCompleted = { ...this.settings.onboardingCompleted, [key5]: true };
     this.onboardingSave = (this.onboardingSave || Promise.resolve()).catch(() => {
     }).then(() => this.saveSettings());
     this.onboardingSave.catch((error) => console.error("CST onboarding progress could not be saved", error));
@@ -10430,42 +12129,23 @@ var CSTNotesPlugin = class extends Plugin {
     this.onboardingRefreshing = true;
     try {
       const present = !!this.exampleCase();
-      const done = this.onboardingDone();
       const welcome = (this.onboardingWelcomeUntil || 0) > Date.now();
-      const keptExamples = this.onboardingCompletionState().keptExamples;
-      const mode = welcome ? "welcome" : present && !this.settings.onboardingDismissed && (!done || this.showCompletedOnboarding) ? keptExamples ? "completed-kept" : "checklist" : "hidden";
+      this.updateTourEditor();
       for (const host of this.onboardingHosts || []) {
         if (host.isConnected === false) {
           this.onboardingHosts.delete(host);
           continue;
         }
-        if (host.cstOnboardingMode !== mode) {
-          host.empty();
-          this.renderOnboarding(host);
-        }
+        const view = host.cstTourView;
+        if (present && view?.renderedRouteKey && !view.specialty && !view.query && !view.surgeon) this.completeOnboarding("home");
+        this.renderOnboarding(host);
       }
-      const count = this.onboardingTasks().filter(([key4]) => this.settings.onboardingCompleted?.[key4]).length;
-      for (const card of this.onboardingCards || []) {
-        if (card.isConnected === false) {
-          this.onboardingCards.delete(card);
-          continue;
-        }
-        card.hidden = mode === "hidden";
-        if (mode !== "checklist") continue;
-        const heading = card.querySelector("h3");
-        if (heading) heading.textContent = `Getting started — ${count} of 6 complete`;
-        const progress = card.querySelector("progress");
-        if (progress) progress.value = count;
-        for (const [key4, label, hint] of this.onboardingTasks()) {
-          const row = card.querySelector(`[data-onboarding-task="${key4}"]`);
-          if (row) row.textContent = `${this.settings.onboardingCompleted?.[key4] ? "✓" : "○"} ${label} — ${hint}`;
-        }
-      }
+      const done = this.onboardingDone();
       if (this.onboardingTimer) window.clearTimeout(this.onboardingTimer);
       this.onboardingTimer = null;
       if (welcome) {
         this.onboardingTimer = window.setTimeout(() => this.refreshOnboarding(), Math.max(1, this.onboardingWelcomeUntil - Date.now()));
-      } else if (present && done && !this.settings.onboardingDismissed && !this.showCompletedOnboarding) {
+      } else if (present && done && !this.settings.onboardingDismissed && !this.onboardingCompletionDeferred && !this.settings.onboardingCompletionChoice) {
         openOnboardingCompletion(this, { Modal, Notice, TFile, TFolder, parseFrontmatterObject });
       } else if (present && !done && !this.settings.onboardingDismissed) {
         this.onboardingTimer = window.setTimeout(async () => {
@@ -10494,7 +12174,8 @@ var CSTNotesPlugin = class extends Plugin {
     const body = this.stripFrontmatter(text2).replace(/<!--[\s\S]*?-->/g, "");
     this.onboardingCaseBodies || (this.onboardingCaseBodies = /* @__PURE__ */ new Map());
     const previous = this.onboardingCaseBodies.get(path);
-    if (previous !== void 0 && previous !== body && modified && !((this.ignoreModifyUntil?.get(path) || 0) > Date.now())) {
+    if (previous !== void 0 && (this.ignoreModifyUntil?.get(path) || 0) > Date.now()) return text2;
+    if (previous !== void 0 && previous !== body && modified) {
       if (template) this.completeOnboarding("templateEdit");
       else {
         const fm = parseFrontmatterObject(text2);
@@ -10503,52 +12184,63 @@ var CSTNotesPlugin = class extends Plugin {
     }
     if (this.onboardingCaseBodies.size >= 100) this.onboardingCaseBodies.delete(this.onboardingCaseBodies.keys().next().value);
     this.onboardingCaseBodies.set(path, body);
+    return text2;
   }
-  renderOnboarding(el) {
+  renderOnboarding(el, view = el.cstTourView) {
     this.onboardingHosts || (this.onboardingHosts = /* @__PURE__ */ new Set());
     this.onboardingHosts.add(el);
-    const welcome = (this.onboardingWelcomeUntil || 0) > Date.now();
-    const keptExamples = this.onboardingCompletionState().keptExamples;
-    el.cstOnboardingMode = welcome ? "welcome" : !this.exampleCase() || this.settings.onboardingDismissed || this.onboardingDone() && !this.showCompletedOnboarding ? "hidden" : keptExamples ? "completed-kept" : "checklist";
-    if (el.cstOnboardingMode === "hidden") return;
+    const mode = this.onboardingMode();
+    if (el.cstOnboardingMode === mode && el.cstTourView === view) {
+      el.updateTour?.();
+      return;
+    }
+    if (el.cstOnboardingMode) clearTour(el);
+    el.cstTourView = view;
+    el.cstOnboardingMode = mode;
+    if (mode === "hidden") return;
+    const hide = () => new OnboardingHideModal(this).open();
+    if (mode === "checklist") return mountTour(this, el, hide);
     const card = el.createDiv({ cls: "cst-onboarding-card" });
-    this.onboardingCards || (this.onboardingCards = /* @__PURE__ */ new Set());
-    this.onboardingCards.add(card);
-    if (welcome) {
+    if (mode === "welcome") {
       card.setAttribute("role", "status");
       card.createEl("h3", { text: "Welcome to CST Notes!" });
-      card.createEl("p", { text: "I suggest going through the templates and making them your own!" });
-      this.refreshOnboarding();
-      return;
+      card.createEl("p", { text: "Try opening Templates and making them your own!" });
+    } else {
+      card.createEl("h3", { text: mode === "completed-kept" ? "Completed — Kept examples" : "Completed — Start fresh chosen" });
+      card.createDiv({ cls: "cst-actions" }).createEl("button", { text: "Hide checklist" }).onclick = hide;
     }
-    if (keptExamples) {
-      card.createEl("h3", { text: "Completed — Kept examples" });
-      card.createEl("p", { text: "You finished onboarding and chose to keep the examples for practice." });
-      const hide = card.createDiv({ cls: "cst-actions" }).createEl("button", { text: "Hide checklist" });
-      hide.onclick = () => new OnboardingHideModal(this).open();
-      this.refreshOnboarding();
-      return;
-    }
-    card.createEl("h3");
-    const progress = card.createEl("progress");
-    progress.max = 6;
-    progress.setAttribute("aria-label", "Getting started progress");
-    card.createEl("p", { text: 'On mobile, swipe down on a note to reopen CST Notes. If the Command Palette appears, search for "CST Notes: Open CST app". On desktop, use the Kelly icon in the ribbon.' });
-    card.createEl("p", { text: "Steps complete as you use the app.", cls: "cst-muted" });
-    const list = card.createEl("ul");
-    for (const [key4] of this.onboardingTasks()) list.createEl("li").setAttribute("data-onboarding-task", key4);
-    const actions = card.createDiv({ cls: "cst-actions" });
-    const template = actions.createEl("button", { text: "Explore templates" });
-    template.onclick = () => this.navigateFromUI("Open templates", () => this.openPath(this.p("Admin/Backend/Templates.md")));
-    const dismiss = actions.createEl("button", { text: "Hide checklist" });
-    dismiss.onclick = () => new OnboardingHideModal(this).open();
-    this.refreshOnboarding();
   }
   addHomeButton(el) {
     const nav = el.createDiv({ cls: "cst-app-home-nav" });
-    const home = nav.createEl("button", { text: "Home" });
+    const home = nav.createEl("button", { text: "Home", cls: "cst-home-button" });
     home.onclick = () => this.navigateFromUI("Home", () => this.activateSidebar({ specialty: "", surgeon: "", query: "" }));
+    let resume;
+    nav.refreshListReturn = (available) => {
+      if (available === !!resume) return;
+      nav.classList.toggle("has-return-list", available);
+      if (!available) {
+        resume.remove();
+        resume = null;
+        return;
+      }
+      resume = nav.createEl("button", { text: "Return to list", cls: "cst-return-list" });
+      resume.onclick = () => this.navigateFromUI("Return to list", () => {
+        if (!this.hasSidebarList()) return nav.refreshListReturn(false);
+        return this.activateSidebar();
+      });
+    };
+    nav.refreshListReturn(this.hasSidebarList());
     return home;
+  }
+  hasSidebarList() {
+    const view = this.app?.workspace?.getLeavesOfType?.(VIEW_TYPE_CST_SIDEBAR)?.[0]?.view;
+    return view instanceof CSTSidebarView && !!view.hasList;
+  }
+  refreshListReturns(documents = this.workspaceDocuments()) {
+    const available = this.hasSidebarList();
+    for (const doc of documents) {
+      for (const nav of doc.querySelectorAll?.(".cst-app-home-nav") || []) nav.refreshListReturn?.(available);
+    }
   }
   refreshNavigationPreference() {
     const ready = Platform.isMobile && mobileNavigationReady(this.app, this.manifest?.id || "cst-notes");
@@ -10641,7 +12333,7 @@ var CSTNotesPlugin = class extends Plugin {
     el.createEl("h2", { text: "Navigation and updates" });
     const status = this.uiPreferencesStatus;
     el.createEl("p", { text: status?.updates ? "Community plugin update checks are enabled. Updates are not installed automatically." : "Automatic update checks could not be confirmed. Enable them in Obsidian Settings → Community plugins." });
-    el.createEl("p", { text: Platform.isMobile && status?.mobile ? "The ribbon shortcut and swipe-down action open CST Notes. Home stays available in its navigation panel." : "Home buttons remain available. On mobile, set the ribbon quick-access item and swipe-down Quick Action to Open CST Notes in Obsidian's Interface settings." });
+    el.createEl("p", { text: Platform.isMobile && status?.mobile ? "Swipe down to return to your last selection, then swipe down again for Home. Tap the Kelly icon to open CST Notes." : "Home buttons remain available. On mobile, set the ribbon quick-access item and swipe-down Quick Action to Open CST Notes in Obsidian's Interface settings." });
     el.createEl("p", { text: "CST Notes applies its navigation defaults once on this device for this update. Later manual changes are preserved until a new navigation-defaults update." });
   }
   async renderOnboardingAdmin(el) {
@@ -10649,7 +12341,8 @@ var CSTNotesPlugin = class extends Plugin {
     const completion = this.onboardingCompletionState();
     if (completion.completed) el.createEl("p", { text: completion.keptExamples ? "Completed — Kept examples" : "Completed — Start fresh chosen", attr: { role: "status" } });
     el.createEl("p", { text: "The checklist is available while the example case is in your CST Notes library." });
-    const add = el.createEl("button", { text: "Add example case" });
+    const actions = el.createDiv({ cls: "cst-actions" });
+    const add = actions.createEl("button", { text: "Add example case" });
     add.disabled = !!this.exampleCase();
     add.onclick = () => this.navigateFromUI("Add example case", async () => {
       add.disabled = true;
@@ -10661,13 +12354,20 @@ var CSTNotesPlugin = class extends Plugin {
         show.disabled = !this.exampleCase();
       }
     });
-    const show = el.createEl("button", { text: "Show onboarding checklist" });
+    const show = actions.createEl("button", { text: "Show onboarding checklist" });
     show.disabled = !this.exampleCase();
     show.onclick = () => this.navigateFromUI("Show onboarding checklist", async () => {
       if (!this.exampleCase()) return;
+      const previous = this.settings.onboardingDismissed;
       this.settings.onboardingDismissed = false;
-      this.showCompletedOnboarding = this.onboardingDone();
-      await this.saveSettings();
+      try {
+        await this.saveSettings();
+      } catch (error) {
+        this.settings.onboardingDismissed = previous;
+        throw error;
+      }
+      this.showCompletedOnboarding = this.onboardingCompletionState().completed;
+      this.onboardingCompletionDeferred = false;
       await this.activateSidebar({ specialty: "", surgeon: "", query: "" });
       this.refreshOnboarding();
     });
@@ -10744,9 +12444,38 @@ var CSTNotesPlugin = class extends Plugin {
       usable: !missingMetadata && !mismatch
     };
   }
-  async caseEntries(files = null) {
+  async caseEntries(files = null, { directory = false } = {}) {
     const source = files || this.allCaseFiles();
+    if (directory) return this.getCaseDirectory().entries(source);
     return (await Promise.all(source.map((file) => this.caseIdentityStatus(file)))).filter(Boolean);
+  }
+  getCaseDirectory() {
+    return this.caseDirectory || (this.caseDirectory = new CaseDirectory(this, parseFrontmatterObject));
+  }
+  async recentCaseEntries() {
+    return this.getCaseDirectory().ordered(await this.caseEntries(null, { directory: true }));
+  }
+  refreshCaseLists() {
+    for (const leaf3 of this.app.workspace.getLeavesOfType?.(VIEW_TYPE_CST_SIDEBAR) || []) {
+      leaf3.view?.queueRender?.();
+    }
+  }
+  async openCaseEntry(entry) {
+    const file = await this.getCaseDirectory().verify(entry);
+    this.assertVaultFilePath(file, file.path);
+    return this.openFile(file);
+  }
+  async casePinState(file) {
+    const entry = (await this.caseEntries(null, { directory: true })).find((item) => item.file === file);
+    if (!entry?.usable || !entry.id) return null;
+    return { id: entry.id, pinned: this.getCaseDirectory().pins.has(entry.id) };
+  }
+  async toggleCasePin(file, id2) {
+    const directory = this.getCaseDirectory();
+    await directory.verify({ file, id: id2, context: this.caseContext(file), usable: true });
+    if (!directory.pins.delete(id2)) directory.pins.add(id2);
+    directory.persist();
+    return directory.pins.has(id2);
   }
   workspaceDocuments() {
     const documents = /* @__PURE__ */ new Set();
@@ -10768,7 +12497,9 @@ var CSTNotesPlugin = class extends Plugin {
   }
   updateManagedBodyClass() {
     const documents = this.workspaceDocuments();
+    this.refreshListReturns(documents);
     for (const doc of documents) {
+      scopeKellyIcons?.(doc);
       doc.querySelectorAll?.(".cst-managed-leaf").forEach((el) => el.classList.remove("cst-managed-leaf"));
     }
     try {
@@ -10880,16 +12611,16 @@ var CSTNotesPlugin = class extends Plugin {
     return (this.ignoreCreateUntil.get(normalizePath(path)) || 0) > Date.now();
   }
   markInternalRename(oldPath, newPath) {
-    const key4 = `${normalizePath(oldPath)}\0${normalizePath(newPath)}`;
-    this.ignoreRenameUntil.set(key4, Date.now() + 5e3);
+    const key5 = `${normalizePath(oldPath)}\0${normalizePath(newPath)}`;
+    this.ignoreRenameUntil.set(key5, Date.now() + 5e3);
     window.setTimeout(() => {
-      if ((this.ignoreRenameUntil.get(key4) || 0) <= Date.now()) this.ignoreRenameUntil.delete(key4);
+      if ((this.ignoreRenameUntil.get(key5) || 0) <= Date.now()) this.ignoreRenameUntil.delete(key5);
     }, 5200);
   }
   isInternalRename(oldPath, newPath) {
-    const key4 = `${normalizePath(oldPath)}\0${normalizePath(newPath)}`;
-    const internal = (this.ignoreRenameUntil.get(key4) || 0) > Date.now();
-    if (internal) this.ignoreRenameUntil.delete(key4);
+    const key5 = `${normalizePath(oldPath)}\0${normalizePath(newPath)}`;
+    const internal = (this.ignoreRenameUntil.get(key5) || 0) > Date.now();
+    if (internal) this.ignoreRenameUntil.delete(key5);
     return internal;
   }
   async fileFrontmatter(file, expectedPath = "") {
@@ -10932,7 +12663,7 @@ var CSTNotesPlugin = class extends Plugin {
     }
     return expectedPath;
   }
-  async replaceFileTextExpected(file, expectedText, nextText, conflictMessage, expectedPath = "") {
+  async replaceFileTextExpected(file, expectedText, nextText, conflictMessage, expectedPath = "", check = null) {
     if (!(file instanceof TFile)) throw new Error("Cannot update a missing vault file.");
     const immutablePath = normalizePath(String(expectedPath || file.path || ""));
     const assertExpectedPath = () => this.assertVaultFilePath(
@@ -10945,6 +12676,7 @@ var CSTNotesPlugin = class extends Plugin {
     nextText = String(nextText ?? "");
     const transform = (currentText) => {
       assertExpectedPath();
+      check?.();
       if (String(currentText) !== expectedText) {
         throw new Error(conflictMessage || "The file changed in another window or device.");
       }
@@ -10963,6 +12695,7 @@ var CSTNotesPlugin = class extends Plugin {
       if (replacement !== currentText) {
         await this.suppress(file, async () => {
           assertExpectedPath();
+          check?.();
           return await this.app.vault.modify(file, replacement);
         });
       }
@@ -11010,9 +12743,15 @@ var CSTNotesPlugin = class extends Plugin {
           plan.original,
           plan.next,
           `${label} stopped because ${expectedPath} changed or moved in another window or device.`,
-          expectedPath
+          expectedPath,
+          plan.check
         );
         applied.push({ ...plan, path: expectedPath });
+        if (plan.verify) {
+          const actual = await this.app.vault.read(plan.file);
+          this.assertVaultFilePath(plan.file, expectedPath);
+          if (actual !== plan.next) throw new Error(`${label} could not verify ${expectedPath}. Check Sync before retrying.`);
+        }
       }
       return applied.length;
     } catch (error) {
@@ -11038,9 +12777,9 @@ var CSTNotesPlugin = class extends Plugin {
   }
   async importSurgeonRecordIfNewer(specialty, surgeon, data) {
     const sourceRecord = this.adminRegistryRecord(data, specialty, surgeon);
-    const key4 = this.surgeonKey(specialty, surgeon);
+    const key5 = this.surgeonKey(specialty, surgeon);
     const result = await this.mutateSurgeonRegistry((registry) => {
-      const current = registry.surgeons[key4] || null;
+      const current = registry.surgeons[key5] || null;
       const before = current ? JSON.parse(JSON.stringify(current)) : null;
       const sourceTime = Date.parse(sourceRecord.last_verified || sourceRecord.created || 0) || 0;
       const currentTime = Date.parse(current?.last_verified || current?.created || 0) || 0;
@@ -11048,19 +12787,19 @@ var CSTNotesPlugin = class extends Plugin {
         return { changed: false, before, record: before };
       }
       const record = JSON.parse(JSON.stringify(sourceRecord));
-      registry.surgeons[key4] = record;
+      registry.surgeons[key5] = record;
       return { changed: true, before, record: JSON.parse(JSON.stringify(record)) };
     });
     return { imported: !!result.value?.changed, ...result.value };
   }
   async seedSurgeonGlovesIfUnknown(specialty, surgeon, gloves, verified = "") {
     const canonical = normalizeGloves2(gloves, this.settings);
-    const key4 = this.surgeonKey(specialty, surgeon);
+    const key5 = this.surgeonKey(specialty, surgeon);
     const result = await this.mutateSurgeonRegistry((registry) => {
-      const current = registry.surgeons[key4] || null;
+      const current = registry.surgeons[key5] || null;
       const before = current ? JSON.parse(JSON.stringify(current)) : null;
       const timestamp = verified || nowISO();
-      const base = current ? this.adminRegistryRecord(current, specialty, surgeon) : this.adminRegistryRecord({
+      const base2 = current ? this.adminRegistryRecord(current, specialty, surgeon) : this.adminRegistryRecord({
         cst_id: id("surgeon"),
         aliases: [],
         gloves: "Unknown",
@@ -11069,22 +12808,22 @@ var CSTNotesPlugin = class extends Plugin {
         created: timestamp,
         last_verified: timestamp
       }, specialty, surgeon);
-      if (base.gloves && base.gloves !== "Unknown") {
-        return { changed: false, before, record: JSON.parse(JSON.stringify(base)) };
+      if (base2.gloves && base2.gloves !== "Unknown") {
+        return { changed: false, before, record: JSON.parse(JSON.stringify(base2)) };
       }
-      const next = JSON.parse(JSON.stringify(base));
+      const next = JSON.parse(JSON.stringify(base2));
       next.gloves = canonical;
       next.last_verified = timestamp;
       next.schema_version = SCHEMA_VERSION;
-      registry.surgeons[key4] = next;
+      registry.surgeons[key5] = next;
       return { changed: true, before, record: JSON.parse(JSON.stringify(next)) };
     });
     return result.value;
   }
   async ensureMigrationSurgeonRecord(specialty, surgeon) {
-    const key4 = this.surgeonKey(specialty, surgeon);
+    const key5 = this.surgeonKey(specialty, surgeon);
     const result = await this.mutateSurgeonRegistry((registry) => {
-      const current = registry.surgeons[key4] || null;
+      const current = registry.surgeons[key5] || null;
       if (current) {
         const record2 = this.adminRegistryRecord(current, specialty, surgeon);
         return { changed: false, before: JSON.parse(JSON.stringify(current)), record: record2 };
@@ -11099,20 +12838,20 @@ var CSTNotesPlugin = class extends Plugin {
         created: timestamp,
         last_verified: timestamp
       }, specialty, surgeon);
-      registry.surgeons[key4] = JSON.parse(JSON.stringify(record));
+      registry.surgeons[key5] = JSON.parse(JSON.stringify(record));
       return { changed: true, before: null, record: JSON.parse(JSON.stringify(record)) };
     });
     return result.value;
   }
   rememberRegistryMutation(mutations, specialty, surgeon, result) {
     if (!result?.changed) return;
-    const key4 = this.surgeonKey(specialty, surgeon);
-    const existing = mutations.get(key4);
+    const key5 = this.surgeonKey(specialty, surgeon);
+    const existing = mutations.get(key5);
     if (existing) {
       existing.expected = JSON.parse(JSON.stringify(result.record));
       return;
     }
-    mutations.set(key4, {
+    mutations.set(key5, {
       specialty,
       surgeon,
       expected: JSON.parse(JSON.stringify(result.record)),
@@ -11227,8 +12966,8 @@ var CSTNotesPlugin = class extends Plugin {
   }
   async quarantineEmptySurgeonFolder(folder, expectedPath, label = "Surgeon folder") {
     expectedPath = validatePortableVaultPath(normalizePath(String(expectedPath || "")), `${label} path`);
-    const relative = expectedPath.startsWith(this.contentRoot + "/") ? expectedPath.slice(this.contentRoot.length + 1).split("/").filter(Boolean) : [];
-    if (relative.length !== 2) {
+    const relative2 = expectedPath.startsWith(this.contentRoot + "/") ? expectedPath.slice(this.contentRoot.length + 1).split("/").filter(Boolean) : [];
+    if (relative2.length !== 2) {
       throw new Error(`${label} quarantine refused because ${expectedPath} is not an exact CST surgeon folder.`);
     }
     const assertEmptyAtSource = () => {
@@ -11244,7 +12983,7 @@ var CSTNotesPlugin = class extends Plugin {
     const quarantineRoot = this.p("Admin/Backups/Quarantined Empty Folders");
     await this.ensureFolder(quarantineRoot);
     assertEmptyAtSource();
-    const stem = (safeFileName(relative[1]) || "surgeon").slice(0, 28);
+    const stem = (safeFileName(relative2[1]) || "surgeon").slice(0, 28);
     const originHash = shortHash(expectedPath).replace(/[^A-Za-z0-9]/g, "").slice(0, 10);
     for (let attempt = 0; attempt < 1e3; attempt++) {
       const nonce = id("empty").replace(/[^A-Za-z0-9]/g, "").slice(-14);
@@ -11284,14 +13023,15 @@ var CSTNotesPlugin = class extends Plugin {
     }
     if (existingVaultConfirmed && !await this.quickStructureCheck({
       allowRegistryMismatch: true,
-      allowMissingSessionPaths: true,
+      // A missing case that arrived in the session after verification must
+      // go back through the explicit review before any repair writes.
       allowMissingRegistryForMigration: true
     })) {
       throw new Error("The vault changed after verification. Wait for Sync and verify the complete vault again.");
     }
     const folders = [
       this.contentRoot,
-      ...DEFAULT_SPECIALTIES.map((specialty) => cleanPath(this.contentRoot, specialty)),
+      ...DEFAULT_SPECIALTIES.map((specialty) => cleanPath(this.contentRoot, this.specialtyKey(specialty))),
       this.p("Admin/Backend"),
       this.p("Admin/Data"),
       this.p("Admin/Logs"),
@@ -11336,12 +13076,12 @@ var CSTNotesPlugin = class extends Plugin {
     initializationTargets.add(this.surgeonRegistryPath());
     initializationTargets.add(this.migrationSessionPath());
     initializationTargets.add(this.launcherPath());
-    for (const rel of Object.keys(defaultTemplates())) {
+    for (const rel of Object.keys(this.defaultTemplates())) {
       const templatePath = this.p(`_Templates/Cases/${rel}`);
       initializationTargets.add(templatePath);
       initializationTargets.add(cleanPath(this.templateVersionRoot(templatePath), "v1.md"));
     }
-    for (const specialty of /* @__PURE__ */ new Set([...DEFAULT_SPECIALTIES, ...this.getSpecialties()])) {
+    for (const specialty of /* @__PURE__ */ new Set([...DEFAULT_SPECIALTIES.map((s) => this.specialtyKey(s)), ...this.getSpecialties()])) {
       initializationTargets.add(this.specialtyGraphPath(specialty));
       for (const surgeon of this.getSurgeons(specialty)) {
         initializationTargets.add(this.surgeonGraphPath(specialty, surgeon));
@@ -11366,38 +13106,92 @@ var CSTNotesPlugin = class extends Plugin {
     this.settings.initialized = true;
     this.settings.schemaVersion = SCHEMA_VERSION;
     this.settings.pluginVersion = PLUGIN_VERSION;
-    this.settings.autoOpenSidebar = true;
     this.settings.autoOpenDefaultVersion = "0.1.6";
-    await this.upgradeTemplateDefaultsV016();
+    if (freshInstall) this.settings.stockTemplateRevision = STOCK_TEMPLATE_REVISION;
+    else await this.upgradeStockTemplates();
     if (freshInstall) await this.addExampleCase();
     await this.saveSettings();
     await this.appendLog("Initialize", `CST Notes ${PLUGIN_VERSION} initialized.`);
     await this.startResourceCollection?.();
   }
+  defaultTemplates() {
+    const templates = stockTemplates(this.specialtyKey("Urology"));
+    if (this.hasUrologyConflict()) delete templates["Urology.md"];
+    return templates;
+  }
   async createDefaultTemplates() {
-    const defs = defaultTemplates();
+    const defs = this.defaultTemplates();
     for (const [rel, body] of Object.entries(defs)) {
       const path = this.p(`_Templates/Cases/${rel}`);
       await this.ensureTextFile(path, body);
     }
   }
-  async upgradeTemplateDefaultsV016() {
-    if (this.settings.templateDefaultsVersion === "0.1.7") return 0;
-    const prefix = this.p("_Templates/Cases") + "/";
-    const files = this.filesWithin(this.p("_Templates/Cases"), "md").filter((file) => file.path.startsWith(prefix) && this.isTemplatePath(file.path)).sort((a, b) => a.path.localeCompare(b.path));
-    const plans = [];
-    for (const file of files) {
+  // Apply this revision once to the built-in paths only. A missing or open
+  // template can be checked next startup, once Sync or editing has finished.
+  async upgradeStockTemplates() {
+    if (this.settings.stockTemplateRevision >= STOCK_TEMPLATE_REVISION) return false;
+    const settings = this.settings, root = this.p("_Templates/Cases");
+    const open = (path) => this.app.workspace?.getLeavesOfType?.("markdown").some((leaf3) => leaf3.view?.file?.path === path);
+    const plans = [], current = [];
+    let complete = !this.hasUrologyConflict();
+    for (const [rel, body] of Object.entries(this.defaultTemplates())) {
+      const path = cleanPath(root, rel);
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (!(file instanceof TFile)) {
+        complete = false;
+        continue;
+      }
       const original = await this.app.vault.read(file);
-      const next = generalPAFirst(file.path, upgradeTemplateBodyV016(file.path, original));
-      if (next !== original) plans.push({ file, path: file.path, original, next });
+      this.assertVaultFilePath(file, path);
+      const next = original.includes("\r\n") ? body.replace(/\n/g, "\r\n") : body;
+      if (original === next) {
+        current.push({ file, path });
+        continue;
+      }
+      if (!matchesOldStock(rel, original)) continue;
+      if (open(path)) {
+        complete = false;
+        continue;
+      }
+      const check = () => {
+        if (this.unloading || this.settings !== settings || settings.resetNeedsReview || root !== this.p("_Templates/Cases") || open(path)) {
+          throw new Error("Stock template update paused. Close the template and let Sync finish before retrying.");
+        }
+      };
+      plans.push({ file, path, original, next, check, verify: true });
     }
     if (plans.length) {
-      await this.snapshotFiles("v0.1.7-template-update", plans.map((plan) => plan.file));
-      await this.applyExpectedTextPlans(plans, "v0.1.7 template update");
-      for (const plan of plans) await this.ensureTemplateVersion(plan.file, false, plan.path);
+      await this.snapshotTemplatePlans("Stock case templates", plans);
+      for (const plan of plans) {
+        plan.check();
+        await this.ensureTemplateVersion(plan.file, false, plan.path);
+      }
+      await this.applyExpectedTextPlans(plans, "Stock template update");
     }
-    this.settings.templateDefaultsVersion = "0.1.7";
-    return plans.length;
+    for (const { file, path } of [...current, ...plans]) {
+      await this.ensureTemplateVersion(file, false, path);
+    }
+    if (complete && settings === this.settings && root === this.p("_Templates/Cases")) settings.stockTemplateRevision = STOCK_TEMPLATE_REVISION;
+    return complete;
+  }
+  async snapshotTemplatePlans(label, plans) {
+    const root = await this.snapshotFiles(label, plans.map((plan) => plan.file));
+    const read = async (path) => {
+      const file = this.app.vault.getAbstractFileByPath(path);
+      this.assertVaultFilePath(file, path, "Template backup is incomplete.");
+      const text2 = await this.app.vault.read(file);
+      this.assertVaultFilePath(file, path, "Template backup changed during verification.");
+      return text2;
+    };
+    const manifest = await read(cleanPath(root, "Manifest.md"));
+    const entries = JSON.parse(manifest.match(/\x60{3}json\n([\s\S]+?)\n\x60{3}/)?.[1] || "{}").files;
+    if (!Array.isArray(entries) || entries.length !== plans.length) throw new Error("Template backup manifest is incomplete.");
+    for (const plan of plans) {
+      const entry = entries.find((item) => item.original_path === plan.path);
+      if (!/^Files\/[\w-]+\.md$/.test(entry?.backup_file || "") || await read(cleanPath(root, entry.backup_file)) !== plan.original) {
+        throw new Error("Template backup could not be verified. No template was changed.");
+      }
+    }
   }
   async createAdminNotes() {
     const pages = {
@@ -11534,15 +13328,14 @@ ${marker}
   async renderLauncher(el) {
     el.empty();
     const card = el.createDiv({ cls: "cst-launcher-card" });
-    card.createEl("div", { text: "CST Notes", cls: "cst-launcher-title" });
-    card.createEl("div", { text: "Case workspace", cls: "cst-muted" });
+    cstBrand(card, "cst-launcher-title");
     const open = card.createEl("button", { text: "Open CST App", cls: "mod-cta cst-launcher-open" });
-    open.onclick = () => this.navigateFromUI("Open CST app", () => this.activateSidebar());
+    open.onclick = () => this.withSetup(() => this.navigateFromUI("Open CST app", () => this.activateSidebar()));
     const actions = card.createDiv({ cls: "cst-launcher-actions" });
     const add = actions.createEl("button", { text: "+ New Case" });
-    add.onclick = () => this.openNewCase();
+    add.onclick = () => this.withSetup(() => this.openNewCase());
     const quick = actions.createEl("button", { text: "Templates" });
-    quick.onclick = () => this.navigateFromUI("Templates", () => this.openPath(this.p("Admin/Backend/Templates.md")));
+    quick.onclick = () => this.withSetup(() => this.navigateFromUI("Templates", () => this.openPath(this.p("Admin/Backend/Templates.md"))));
   }
   isTemplatePath(path) {
     const root = this.p("_Templates/Cases") + "/";
@@ -11693,6 +13486,25 @@ ${marker}
     for (const file of this.filesWithin(this.p("_Templates/Cases"), "md")) {
       if (file.path.startsWith(root) && this.isTemplatePath(file.path)) await this.ensureTemplateVersion(file, false);
     }
+  }
+  // Resolve only incoming names. Stored keys are part of case, registry and
+  // archive identity and must never be rewritten just to display a new name.
+  specialtyKey(name) {
+    if (!/^(?:gu|urology)$/i.test(name)) return name;
+    const choices = this.getSpecialties().filter((s) => /^(?:gu|urology)$/i.test(s));
+    if (choices.length > 1) {
+      return choices.find((s) => s === name) || choices.find((s) => s.toLowerCase() === name.toLowerCase()) || name;
+    }
+    if (choices.length) return choices[0];
+    if (this.app.vault.getAbstractFileByPath(this.p("_Templates/Cases/GU.md")) && !this.app.vault.getAbstractFileByPath(this.p("_Templates/Cases/Urology.md"))) return "GU";
+    return "Urology";
+  }
+  hasUrologyConflict() {
+    return this.getSpecialties().filter((s) => /^(?:gu|urology)$/i.test(s)).length > 1;
+  }
+  specialtyLabel(name) {
+    if (!/^(?:gu|urology)$/i.test(name)) return name;
+    return this.hasUrologyConflict() && name !== "Urology" ? `Urology (${name})` : "Urology";
   }
   getSpecialties() {
     const root = this.app.vault.getAbstractFileByPath(this.contentRoot);
@@ -11903,15 +13715,15 @@ ${body}
   async getRegistrySurgeon(specialty, surgeon, options = {}) {
     const state = await this.readSurgeonRegistry(options);
     const { file, registry } = state;
-    const key4 = this.surgeonKey(specialty, surgeon);
-    return { ...state, file, registry, key: key4, data: registry.surgeons[key4] || null };
+    const key5 = this.surgeonKey(specialty, surgeon);
+    return { ...state, file, registry, key: key5, data: registry.surgeons[key5] || null };
   }
   async writeSurgeonRecord(specialty, surgeon, data) {
     specialty = safeFileName(specialty);
     surgeon = canonicalPersonName(surgeon);
-    const key4 = this.surgeonKey(specialty, surgeon);
+    const key5 = this.surgeonKey(specialty, surgeon);
     const result = await this.mutateSurgeonRegistry((registry) => {
-      const previous = registry.surgeons[key4] || {};
+      const previous = registry.surgeons[key5] || {};
       const normalized = {
         cst_type: "surgeon-data",
         cst_id: data.cst_id || data.id || previous.cst_id || id("surgeon"),
@@ -11925,16 +13737,16 @@ ${body}
         created: data.created || previous.created || nowISO(),
         last_verified: data.last_verified || previous.last_verified || nowISO()
       };
-      registry.surgeons[key4] = normalized;
+      registry.surgeons[key5] = normalized;
       return normalized;
     });
     return { file: result.file, surgeonId: result.value.cst_id, data: result.value };
   }
   async removeSurgeonRecord(specialty, surgeon) {
-    const key4 = this.surgeonKey(specialty, surgeon);
+    const key5 = this.surgeonKey(specialty, surgeon);
     await this.mutateSurgeonRegistry((registry) => {
-      const existed = !!registry.surgeons[key4];
-      if (existed) delete registry.surgeons[key4];
+      const existed = !!registry.surgeons[key5];
+      if (existed) delete registry.surgeons[key5];
       return existed;
     });
   }
@@ -11949,16 +13761,16 @@ ${body}
       }
     }
     const foldersToCreate = [];
-    for (const [key4, record] of Object.entries(state.registry.surgeons || {})) {
+    for (const [key5, record] of Object.entries(state.registry.surgeons || {})) {
       const specialty = validatedPathSegment(record?.specialty, "Registry specialty");
       const surgeon = validatedPathSegment(record?.surgeon, "Registry surgeon", { person: true });
-      if (this.surgeonKey(specialty, surgeon) !== key4) {
+      if (this.surgeonKey(specialty, surgeon) !== key5) {
         throw new Error(`Registry reconciliation stopped because ${specialty} / ${surgeon} has a mismatched key. No folders or records were changed.`);
       }
       const path = validatePortableVaultPath(cleanPath(this.contentRoot, specialty, surgeon), "Recovered surgeon folder path");
-      if (!physical.has(key4)) foldersToCreate.push({ path, specialty, surgeon });
+      if (!physical.has(key5)) foldersToCreate.push({ path, specialty, surgeon });
     }
-    const recordsToCreate = [...physical.entries()].filter(([key4]) => !Object.prototype.hasOwnProperty.call(state.registry.surgeons || {}, key4)).map(([, value]) => value);
+    const recordsToCreate = [...physical.entries()].filter(([key5]) => !Object.prototype.hasOwnProperty.call(state.registry.surgeons || {}, key5)).map(([, value]) => value);
     for (const item of foldersToCreate) await this.ensureFolder(item.path);
     for (const item of recordsToCreate) {
       await this.ensureSurgeonData(item.specialty, item.surgeon, {}, { updateGraph: false });
@@ -12117,9 +13929,9 @@ ${body}
     const canonicalGloves = dirtyGloves ? normalizeGloves2(updates.gloves, this.settings) : "";
     const music = dirtyMusic ? String(updates.music || "").trim() : "";
     if (dirtyGown && !GOWNS2.includes(updates.gown)) throw new Error("Invalid gown.");
-    const key4 = this.surgeonKey(specialty, surgeon);
+    const key5 = this.surgeonKey(specialty, surgeon);
     const result = await this.mutateSurgeonRegistry((registry) => {
-      const current = registry.surgeons[key4];
+      const current = registry.surgeons[key5];
       if (!current) throw new Error("Surgeon registry record not found.");
       if (expectedFingerprint && this.surgeonRecordFingerprint(current) !== expectedFingerprint) {
         throw new Error("This surgeon profile changed in another window or device. Reload the card before saving.");
@@ -12130,7 +13942,7 @@ ${body}
       if (dirtyMusic) next.music = music;
       next.last_verified = nowISO();
       next.schema_version = SCHEMA_VERSION;
-      registry.surgeons[key4] = next;
+      registry.surgeons[key5] = next;
       return next;
     });
     try {
@@ -12228,28 +14040,28 @@ schema_version: ${SCHEMA_VERSION}
       const surgeons = this.getSurgeons(specialty);
       surgeonsBySpecialty.set(specialty, surgeons);
       for (const surgeon of surgeons) {
-        const key4 = this.surgeonKey(specialty, surgeon);
-        if (physical.has(key4)) {
+        const key5 = this.surgeonKey(specialty, surgeon);
+        if (physical.has(key5)) {
           throw new Error(`Graph rebuild paused: duplicate physical surgeon identity ${specialty} / ${surgeon}.`);
         }
-        physical.set(key4, { specialty, surgeon });
+        physical.set(key5, { specialty, surgeon });
       }
     }
     const records = parsed.registry.surgeons || {};
     const registeredKeys = Object.keys(records);
-    const missingFolders = registeredKeys.filter((key4) => !physical.has(key4));
-    const missingRecords = [...physical.keys()].filter((key4) => !Object.prototype.hasOwnProperty.call(records, key4));
+    const missingFolders = registeredKeys.filter((key5) => !physical.has(key5));
+    const missingRecords = [...physical.keys()].filter((key5) => !Object.prototype.hasOwnProperty.call(records, key5));
     if (missingFolders.length || missingRecords.length) {
       throw new Error(`Graph rebuild paused: surgeon folders and registry records differ (${missingFolders.length} folder${missingFolders.length === 1 ? "" : "s"} missing, ${missingRecords.length} record${missingRecords.length === 1 ? "" : "s"} missing). Wait for Sync or run explicit Initialize / Repair after verification.`);
     }
-    for (const [key4, item] of physical) {
-      const record = records[key4];
+    for (const [key5, item] of physical) {
+      const record = records[key5];
       if (!record || typeof record !== "object" || Array.isArray(record)) {
         throw new Error(`Graph rebuild paused: the registry record for ${item.specialty} / ${item.surgeon} is invalid.`);
       }
       const recordSpecialty = String(record.specialty || "").trim();
       const recordSurgeon = canonicalPersonName(record.surgeon || "");
-      if (recordSpecialty !== item.specialty || recordSurgeon !== item.surgeon || this.surgeonKey(recordSpecialty, recordSurgeon) !== key4) {
+      if (recordSpecialty !== item.specialty || recordSurgeon !== item.surgeon || this.surgeonKey(recordSpecialty, recordSurgeon) !== key5) {
         throw new Error(`Graph rebuild paused: the registry identity for ${item.specialty} / ${item.surgeon} does not match its exact folder key.`);
       }
       if (!String(record.cst_id || record.id || "").trim()) {
@@ -12368,12 +14180,13 @@ schema_version: ${SCHEMA_VERSION}
     }
   }
   async getTemplate(specialty, variant = "") {
-    let key4 = specialty;
+    specialty = this.specialtyKey(specialty);
+    let key5 = specialty;
     let path;
     if (specialty.toLowerCase() === "spine") {
       if (!["Cervical", "Lumbar", "Thoracic"].includes(variant)) throw new Error("Choose a Spine template: Cervical, Lumbar, or Thoracic.");
       const v = variant;
-      key4 = `Spine-${v}`;
+      key5 = `Spine-${v}`;
       path = this.p(`_Templates/Cases/Spine/${v}.md`);
     } else {
       path = this.p(`_Templates/Cases/${specialty}.md`);
@@ -12382,7 +14195,7 @@ schema_version: ${SCHEMA_VERSION}
     if (!(file instanceof TFile)) {
       path = this.p("_Templates/Cases/_Default.md");
       file = this.app.vault.getAbstractFileByPath(path);
-      key4 = `${specialty}-Default`;
+      key5 = `${specialty}-Default`;
     }
     if (!(file instanceof TFile)) throw new Error("No CST case template found.");
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -12398,19 +14211,20 @@ schema_version: ${SCHEMA_VERSION}
       const latestBody = await this.app.vault.read(file);
       this.assertVaultFilePath(file, path, "Case template moved or was replaced while verifying its version.");
       if (body === latestBody && body === versionBody) {
-        return { key: key4, path, body, version: `v${versionNumber || 1}`, legacyHash: shortHash(body) };
+        return { key: key5, path, body, version: `v${versionNumber || 1}`, legacyHash: shortHash(body) };
       }
     }
     throw new Error("The case template kept changing while its version was being captured. Wait for Sync to finish, then retry.");
   }
   async getTemplateReadOnly(specialty, variant = "") {
-    let key4 = specialty;
+    specialty = this.specialtyKey(specialty);
+    let key5 = specialty;
     let path;
     if (specialty.toLowerCase() === "spine") {
       if (!["Cervical", "Lumbar", "Thoracic"].includes(variant)) {
         throw new Error("Cannot determine the Spine template variant.");
       }
-      key4 = `Spine-${variant}`;
+      key5 = `Spine-${variant}`;
       path = this.p(`_Templates/Cases/Spine/${variant}.md`);
     } else {
       path = this.p(`_Templates/Cases/${specialty}.md`);
@@ -12419,7 +14233,7 @@ schema_version: ${SCHEMA_VERSION}
     if (!(file instanceof TFile)) {
       path = this.p("_Templates/Cases/_Default.md");
       file = this.app.vault.getAbstractFileByPath(path);
-      key4 = `${specialty}-Default`;
+      key5 = `${specialty}-Default`;
     }
     if (!(file instanceof TFile)) throw new Error("No CST case template found.");
     const body = await this.app.vault.read(file);
@@ -12429,9 +14243,9 @@ schema_version: ${SCHEMA_VERSION}
     if (await this.app.vault.read(latest.file) !== body) {
       throw new Error(`Template changes in ${file.path} have not been recorded in version history yet.`);
     }
-    return { key: key4, path, body, version: `v${latest.n}`, legacyHash: shortHash(body) };
+    return { key: key5, path, body, version: `v${latest.n}`, legacyHash: shortHash(body) };
   }
-  async createCase({ specialty, surgeon, title, variant = "" }) {
+  async createCase({ specialty, surgeon, title, variant = "", guided = false }) {
     if (this.settings.initialized && !await this.quickStructureCheck()) {
       throw new Error("Case creation is paused until this device has a complete CST vault.");
     }
@@ -12507,7 +14321,8 @@ ${t.body.trim()}
       }
       throw new Error(`"${title}" was created by another window or device. The winning case was preserved and opened; review it after Sync finishes.`);
     }
-    if (this.exampleCase() && !this.onboardingDone()) {
+    if (this.exampleCase() && !this.settings.onboardingDismissed && !this.onboardingDone()) {
+      this.onboardingPractice = { file, id: caseId };
       this.settings.onboardingCreatedCases = [.../* @__PURE__ */ new Set([...this.settings.onboardingCreatedCases || [], caseId])];
       await this.saveSettings();
     }
@@ -12525,7 +14340,8 @@ ${t.body.trim()}
       warnings.push(`activity log: ${error.message || error}`);
     }
     try {
-      await this.openFile(file);
+      if (guided && this.tourPracticeCase() === file) await this.openTourCase(file);
+      else await this.openFile(file);
     } catch (error) {
       warnings.push(`open case: ${error.message || error}`);
     }
@@ -12884,10 +14700,7 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
       this.settings.autoOpenDefaultVersion = "0.1.6";
       settingsChanged = true;
     }
-    if (this.settings.templateDefaultsVersion !== "0.1.7") {
-      await this.upgradeTemplateDefaultsV016();
-      settingsChanged = true;
-    }
+    if (await this.upgradeStockTemplates()) settingsChanged = true;
     if (this.settings.pluginVersion !== PLUGIN_VERSION || Number(this.settings.schemaVersion) !== SCHEMA_VERSION) {
       this.settings.pluginVersion = PLUGIN_VERSION;
       this.settings.schemaVersion = SCHEMA_VERSION;
@@ -12946,9 +14759,9 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
       casePlans.push({ file, path: file.path, text: text2, legacy, hasAnchor, canonical, context: c, frontmatter: fm });
       if (legacy || !hasAnchor || fm.surgeon_profile) affected.set(file.path, file);
       if (canonical) {
-        const key4 = `${c.specialty}\0${c.surgeon}`;
-        if (!gloveCandidates.has(key4)) gloveCandidates.set(key4, []);
-        gloveCandidates.get(key4).push({
+        const key5 = `${c.specialty}\0${c.surgeon}`;
+        if (!gloveCandidates.has(key5)) gloveCandidates.set(key5, []);
+        gloveCandidates.get(key5).push({
           value: canonical,
           file,
           mtime: file.stat.mtime,
@@ -13045,8 +14858,8 @@ ${next.slice(at).replace(/^\s+/, "")}`;
         this.rememberRegistryMutation(registryMutations, plan.specialty, plan.surgeon, result);
         if (result.imported) importedLegacy++;
       }
-      for (const [key4, candidates] of gloveCandidates.entries()) {
-        const [specialty, surgeon] = key4.split("\0");
+      for (const [key5, candidates] of gloveCandidates.entries()) {
+        const [specialty, surgeon] = key5.split("\0");
         const unique = [...new Set(candidates.map((x) => x.value))];
         candidates.sort((a, b) => b.mtime - a.mtime);
         const selected = candidates[0];
@@ -13142,13 +14955,13 @@ ${conflicts.length ? conflicts.map((x) => `- ${x}`).join("\n") : "None"}
         invalidJson.push(file.path);
         continue;
       }
-      const key4 = this.surgeonKey(record.specialty, record.surgeon);
-      if (stagedKeys.has(key4)) {
+      const key5 = this.surgeonKey(record.specialty, record.surgeon);
+      if (stagedKeys.has(key5)) {
         invalidJson.push(file.path);
         continue;
       }
-      stagedKeys.add(key4);
-      stagedJson.push({ file, path: stagedPath, raw, data: record, key: key4 });
+      stagedKeys.add(key5);
+      stagedJson.push({ file, path: stagedPath, raw, data: record, key: key5 });
     }
     if (invalidJson.length) {
       const error = new Error(`v0.1.2 migration stopped before writing because ${invalidJson.length} surgeon JSON file${invalidJson.length === 1 ? " is" : "s are"} invalid or duplicated.`);
@@ -13602,17 +15415,17 @@ Surgeon glove/gown data now uses the Markdown registry at \`${this.surgeonRegist
     if (safeProblems || fm.graph_parent !== expectedGraph) await this.routeManagedFile(file, false);
   }
   async assertWellFormedLiveHeaderFences(files, label = "migration") {
-    const malformed = [];
+    const malformed2 = [];
     for (const file of files || []) {
       if (!(file instanceof TFile)) continue;
       const text2 = await this.app.vault.read(file);
       const exact = (text2.match(/```cst-surgeon-header\s*\n?```/g) || []).length;
       const starts = (text2.match(/```cst-surgeon-header\b/g) || []).length;
-      if (exact !== starts) malformed.push(file.path);
+      if (exact !== starts) malformed2.push(file.path);
     }
-    if (malformed.length) {
-      const error = new Error(`${label} stopped before writing because ${malformed.length} case${malformed.length === 1 ? " has" : "s have"} a malformed cst-surgeon-header fence.`);
-      error.cstPaths = malformed;
+    if (malformed2.length) {
+      const error = new Error(`${label} stopped before writing because ${malformed2.length} case${malformed2.length === 1 ? " has" : "s have"} a malformed cst-surgeon-header fence.`);
+      error.cstPaths = malformed2;
       throw error;
     }
     return true;
@@ -13635,10 +15448,10 @@ Surgeon glove/gown data now uses the Markdown registry at \`${this.surgeonRegist
       throw new Error("Live-header repair is paused until this device has a complete CST vault.");
     }
     const scan = await this.scanLiveHeaders();
-    const malformed = scan.details.filter((x) => x.anyStart !== x.exact);
-    if (malformed.length) {
-      const err = new Error(`Malformed cst-surgeon-header fence in ${malformed.length} case(s). Safe repair stopped before writing files.`);
-      err.cstPaths = malformed.map((x) => x.file.path);
+    const malformed2 = scan.details.filter((x) => x.anyStart !== x.exact);
+    if (malformed2.length) {
+      const err = new Error(`Malformed cst-surgeon-header fence in ${malformed2.length} case(s). Safe repair stopped before writing files.`);
+      err.cstPaths = malformed2.map((x) => x.file.path);
       throw err;
     }
     const plans = [];
@@ -13778,10 +15591,10 @@ ${next.slice(at).replace(/^\s+/, "")}`;
         for (const surgeon of this.getSurgeons(specialty)) physicalKeys.add(this.surgeonKey(specialty, surgeon));
       }
       const registeredKeys = new Set(Object.keys(registryState.registry.surgeons || {}));
-      const missingFolders = [...registeredKeys].filter((key4) => !physicalKeys.has(key4));
-      const missingRecords = [...physicalKeys].filter((key4) => !registeredKeys.has(key4));
+      const missingFolders = [...registeredKeys].filter((key5) => !physicalKeys.has(key5));
+      const missingRecords = [...physicalKeys].filter((key5) => !registeredKeys.has(key5));
       const allowedRecords = new Set((allowedMissingRegistryKeys || []).map(String));
-      const unexpectedMissingRecords = missingRecords.filter((key4) => !allowedRecords.has(key4));
+      const unexpectedMissingRecords = missingRecords.filter((key5) => !allowedRecords.has(key5));
       if (missingFolders.length || unexpectedMissingRecords.length) {
         this.lastStructureCheckRegistryMismatch = {
           missingFolders: [...missingFolders],
@@ -13919,7 +15732,7 @@ ${next.slice(at).replace(/^\s+/, "")}`;
     const stamp2 = moment().format("YYYYMMDD-HHmmss-SSS");
     const readable = (safeFileName(label) || "snapshot").slice(0, 24);
     const labelHash = shortHash(String(label || "snapshot")).replace(/[^A-Za-z0-9]/g, "").slice(0, 10);
-    const base = this.p(`Admin/Backups/${stamp2}-${readable}-${labelHash}`);
+    const base2 = this.p(`Admin/Backups/${stamp2}-${readable}-${labelHash}`);
     const sourceFiles = [...new Map((files || []).filter((file) => file instanceof TFile).map((file) => {
       const originalPath = normalizePath(file.path);
       return [originalPath, {
@@ -13950,7 +15763,7 @@ ${next.slice(at).replace(/^\s+/, "")}`;
         content
       });
     }
-    const preflightRoot = `${base}-9999`;
+    const preflightRoot = `${base2}-9999`;
     const preflightFilesRoot = cleanPath(preflightRoot, "Files");
     for (const target of [
       this.p("Admin/Backups"),
@@ -13964,7 +15777,7 @@ ${next.slice(at).replace(/^\s+/, "")}`;
     await this.ensureFolder(this.p("Admin/Backups"));
     let root = "";
     for (let suffix = 1; suffix <= 9999; suffix++) {
-      const candidate = suffix === 1 ? base : `${base}-${suffix}`;
+      const candidate = suffix === 1 ? base2 : `${base2}-${suffix}`;
       const candidateFilesRoot = cleanPath(candidate, "Files");
       const candidateManifest = cleanPath(candidate, "Manifest.md");
       for (const target of [
@@ -14081,7 +15894,7 @@ ${text2}
     };
     const platform = Platform.isMobile ? Platform.isIosApp ? "iOS" : "Mobile" : "Desktop";
     const paths = Array.isArray(extra.paths) ? extra.paths : [];
-    const ids = extra.ids && typeof extra.ids === "object" ? extra.ids : {};
+    const ids2 = extra.ids && typeof extra.ids === "object" ? extra.ids : {};
     const findings = health ? [
       `${health.cases} managed cases`,
       `${health.surgeons} surgeons`,
@@ -14119,7 +15932,7 @@ ${text2}
       "",
       "Validation findings:",
       ...findings.map((x) => `- ${x}`),
-      ...Object.entries(ids).map(([k, v]) => `- ${k}: ${v}`),
+      ...Object.entries(ids2).map(([k, v]) => `- ${k}: ${v}`),
       "",
       `Error: ${err.message || String(err)}`,
       "",
@@ -14193,12 +16006,13 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
       return null;
     }
   }
-  async openFile(file) {
+  async openFile(file, options) {
     const active = this.app.workspace.activeLeaf;
     const inCSTApp = active?.view?.getViewType?.() === VIEW_TYPE_CST_SIDEBAR;
     const leaf3 = inCSTApp ? this.app.workspace.getLeaf("tab") : this.app.workspace.getLeaf(false);
-    await leaf3.openFile(file);
+    await leaf3.openFile(file, options);
     await this.app.workspace.revealLeaf?.(leaf3);
+    return leaf3;
   }
   async clearCSTTabs() {
     const workspace = this.app.workspace;
@@ -14451,8 +16265,8 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
       const original = await this.app.vault.read(file);
       if (this.app.vault.getAbstractFileByPath(target)) throw new Error("The original case path is occupied. Both notes were preserved; rename the active case before restoring.");
       const fm = parseFrontmatterObject(original);
-      const relative = target.slice(this.contentRoot.length + 1).split("/");
-      const [specialty, surgeon] = relative;
+      const relative2 = target.slice(this.contentRoot.length + 1).split("/");
+      const [specialty, surgeon] = relative2;
       if (fm.specialty !== specialty || fm.surgeon !== surgeon || !fm.cst_id || !fm.surgeon_id) throw new Error("Archive identity does not match its original folder. Review it before restoring.");
       const data = await this.getSurgeonData(specialty, surgeon, { createIfMissing: false });
       if (data?.cst_id && data.cst_id !== fm.surgeon_id) throw new Error("The recipient surgeon identity differs. No case was restored.");
@@ -14538,9 +16352,27 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
     this.addHomeButton(el);
     return true;
   }
-  addCaseDeleteButton(el, actions, file) {
+  addCaseDeleteButton(el, actions, file, options = {}) {
     this.addHomeButton(actions);
     const row = actions.createDiv({ cls: "cst-case-action-row" });
+    if (options.pin) {
+      const pin = row.createEl("button", { cls: "cst-case-pin" });
+      cstIcon(pin, "pin");
+      const display = (pinned) => {
+        pin.setAttribute("aria-label", pinned ? "Unpin case" : "Pin case");
+        pin.setAttribute("title", pinned ? "Unpin case" : "Pin case");
+        pin.setAttribute("aria-pressed", String(pinned));
+      };
+      display(options.pin.pinned);
+      pin.onclick = () => this.navigateFromUI("Pin case", async () => {
+        pin.disabled = true;
+        try {
+          display(await this.toggleCasePin(file, options.pin.id));
+        } finally {
+          pin.disabled = false;
+        }
+      });
+    }
     if (this.openCSTShare || this.openCSTExport) {
       const share = row.createEl("button", { text: "Share case", cls: "cst-case-share", attr: {
         title: "Share this case, its surgeon profile, and referenced local images."
@@ -14554,7 +16386,16 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
         }
       });
     }
-    const remove = row.createEl("button", { text: "Delete", cls: "cst-case-delete-confirm" });
+    const toggle = row.createEl("button", { text: "More", attr: { "aria-expanded": "false" } });
+    const extra = actions.createDiv({ cls: "cst-case-more" });
+    extra.hidden = true;
+    toggle.onclick = () => {
+      extra.hidden = !extra.hidden;
+      toggle.setAttribute("aria-expanded", String(!extra.hidden));
+      if (extra.hidden) remove.onblur();
+    };
+    if (options.newCase) extra.createEl("button", { text: "+ New Case" }).onclick = options.newCase;
+    const remove = extra.createEl("button", { text: "Delete", cls: "cst-case-delete-confirm" });
     let confirmation = null;
     remove.onclick = () => this.navigateFromUI("Delete case", async () => {
       if (!confirmation) {
@@ -14678,10 +16519,61 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
     if (file instanceof TFile) await this.openFile(file);
     else new Notice(`CST file not found: ${path}`);
   }
+  openSetup() {
+    if (this.unloading || this.setupModal) return;
+    const modal = new SetupModal(this);
+    this.setupModal = modal;
+    try {
+      modal.open();
+      if (!this.settings.initialized) this.firstRunPrompted = true;
+    } catch (error) {
+      this.setupModal = null;
+      throw error;
+    }
+  }
+  withSetup(action) {
+    if (this.unloading || this.setupModal?.running) return;
+    if (!this.settings.initialized && !this.settings.resetNeedsReview) return this.openSetup();
+    return action();
+  }
   async openAdmin() {
     await this.openPath(this.p("Admin/Admin.md"));
   }
+  cancelHomePull() {
+    this.pendingHomePull?.hint?.hide?.();
+    this.pendingHomePull = null;
+  }
+  async handleHomePull() {
+    const previous = this.homePullTask;
+    const run = (async () => {
+      if (previous) await previous;
+      if (this.unloading) return;
+      const pending2 = this.pendingHomePull;
+      this.cancelHomePull();
+      const active = this.app.workspace.activeLeaf;
+      if (pending2 && pending2.leaf === active && pending2.view === active?.view && pending2.route === pending2.view.routeKey() && pending2.panel === pending2.view.panel) {
+        return await this.activateSidebarAt();
+      }
+      const leaf3 = await this.activateSidebar();
+      const view = leaf3?.view;
+      if (this.unloading || this.app.workspace.activeLeaf !== leaf3 || !view?.routeKey || !(view.specialty || view.surgeon || view.query?.trim() || view.panel)) return;
+      this.pendingHomePull = {
+        leaf: leaf3,
+        view,
+        route: view.routeKey(),
+        panel: view.panel,
+        hint: new Notice("Swipe down again for Home", 2200)
+      };
+    })();
+    this.homePullTask = run;
+    try {
+      return await run;
+    } finally {
+      if (this.homePullTask === run) this.homePullTask = null;
+    }
+  }
   async activateSidebar(targetRoute = null) {
+    if (targetRoute) this.cancelHomePull();
     if (targetRoute) this.sidebarActivationTarget = {
       specialty: String(targetRoute.specialty || ""),
       surgeon: String(targetRoute.surgeon || ""),
@@ -14692,8 +16584,7 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
     const activation = (async () => {
       let leaf3 = this.app.workspace.getLeavesOfType(VIEW_TYPE_CST_SIDEBAR)[0];
       if (!leaf3) {
-        if (Platform.isMobile) leaf3 = this.app.workspace.getLeaf("tab");
-        else leaf3 = this.app.workspace.getRightLeaf(false) || this.app.workspace.getLeaf("tab");
+        leaf3 = this.app.workspace.getLeaf("tab");
         const initialRoute = this.sidebarActivationTarget;
         if (initialRoute) this.pendingSidebarRoutes.set(leaf3, initialRoute);
         try {
@@ -14736,8 +16627,8 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
   async activateSidebarAt(specialty = "", surgeon = "") {
     return await this.activateSidebar({ specialty, surgeon, query: "" });
   }
-  openNewCase(presetSpecialty = "", presetSurgeon = "") {
-    new NewCaseModal(this, { presetSpecialty, presetSurgeon }).open();
+  openNewCase(presetSpecialty = "", presetSurgeon = "", { guided = false } = {}) {
+    new NewCaseModal(this, { presetSpecialty, presetSurgeon, guided }).open();
   }
   openNewSurgeon(presetSpecialty = "") {
     new NewSurgeonModal(this, presetSpecialty).open();
@@ -14747,7 +16638,7 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
   }
   async renderRootDashboard(el) {
     const specialties = this.getSpecialties();
-    const caseEntries = await this.caseEntries();
+    const caseEntries = await this.recentCaseEntries();
     const usableEntries = caseEntries.filter((entry) => entry.usable);
     const actions = el.createDiv({ cls: "cst-actions" });
     const add = actions.createEl("button", { text: "+ New Case" });
@@ -14765,7 +16656,7 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
     for (const specialty of specialties) {
       const tr = table.createEl("tr");
       const td = tr.createEl("td");
-      const a = td.createEl("a", { text: specialty, href: "#" });
+      const a = td.createEl("a", { text: this.specialtyLabel(specialty), href: "#" });
       a.onclick = (e) => {
         e.preventDefault();
         this.navigateFromUI(`Open ${specialty}`, () => this.openPath(this.specialtyGraphPath(specialty)));
@@ -14774,7 +16665,7 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
       tr.createEl("td", { text: String(usableEntries.filter((entry) => entry.context.specialty === specialty).length) });
     }
     el.createEl("h3", { text: "Recent cases" });
-    const recent = caseEntries.sort((a, b) => b.file.stat.mtime - a.file.stat.mtime).slice(0, 8);
+    const recent = caseEntries.slice(0, 8);
     const ul = el.createEl("ul");
     for (const entry of recent) {
       const f = entry.file;
@@ -14782,9 +16673,10 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
       const li = ul.createEl("li");
       const label = entry.usable ? `${c.surgeon} — ${f.basename}` : `Pending review — ${f.basename}`;
       const a = li.createEl("a", { text: label, href: "#", cls: entry.usable ? "" : "cst-warning" });
+      a.setAttribute("data-cst-case-path", f.path);
       a.onclick = (e) => {
         e.preventDefault();
-        this.navigateFromUI(`Open ${f.basename}`, () => this.openFile(f));
+        this.navigateFromUI(`Open ${f.basename}`, () => this.openCaseEntry(entry));
       };
     }
   }
@@ -14794,9 +16686,9 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
     const fm = await this.fileFrontmatter(node);
     const specialty = fm.specialty || node.basename;
     const surgeons = this.getSurgeons(specialty);
-    const cases = (await this.caseEntries()).filter((entry) => entry.usable && entry.context.specialty === specialty).map((entry) => entry.file);
+    const cases = (await this.recentCaseEntries()).filter((entry) => entry.usable && entry.context.specialty === specialty);
     const actions = el.createDiv({ cls: "cst-actions" });
-    const add = actions.createEl("button", { text: `+ New ${specialty} Case` });
+    const add = actions.createEl("button", { text: `+ New ${this.specialtyLabel(specialty)} Case` });
     add.onclick = () => this.openNewCase(specialty, "");
     const addSurgeon = actions.createEl("button", { text: "+ New Surgeon" });
     addSurgeon.onclick = () => this.openNewSurgeon(specialty);
@@ -14811,19 +16703,20 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
         e.preventDefault();
         this.navigateFromUI(`Open ${surgeon}`, () => this.openPath(this.surgeonGraphPath(specialty, surgeon)));
       };
-      const count = cases.filter((f) => this.caseContext(f)?.surgeon === surgeon).length;
+      const count = cases.filter((entry) => entry.context.surgeon === surgeon).length;
       li.createSpan({ text: ` · ${count} case${count === 1 ? "" : "s"}`, cls: "cst-muted" });
     }
     el.createEl("h3", { text: "Recent cases" });
-    const recent = cases.sort((a, b) => b.stat.mtime - a.stat.mtime).slice(0, 8);
+    const recent = cases.slice(0, 8);
     const recentUl = el.createEl("ul");
-    for (const f of recent) {
-      const c = this.caseContext(f);
+    for (const entry of recent) {
+      const { file: f, context: c } = entry;
       const li = recentUl.createEl("li");
       const a = li.createEl("a", { text: `${c.surgeon} — ${f.basename}`, href: "#" });
+      a.setAttribute("data-cst-case-path", f.path);
       a.onclick = (e) => {
         e.preventDefault();
-        this.navigateFromUI(`Open ${f.basename}`, () => this.openFile(f));
+        this.navigateFromUI(`Open ${f.basename}`, () => this.openCaseEntry(entry));
       };
     }
   }
@@ -14848,7 +16741,7 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
         cls: "cst-warning",
         text: `${stored} Path: ${c.specialty} / ${c.surgeon}. This case remains unchanged and needs review after Sync.`
       });
-      const actions = el.createDiv({ cls: "cst-actions" });
+      const actions = el.createDiv({ cls: "cst-actions cst-header-tools" });
       const review = actions.createEl("button", { text: "Open Pending Reviews" });
       review.onclick = () => this.navigateFromUI("Open Pending Reviews", () => this.openPath(this.p("Admin/Data/Pending Review.md")));
       this.addCaseDeleteButton(el, actions, file);
@@ -14863,7 +16756,10 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
         if (provenance.created.name && provenance.created.name !== "manual") {
           const created = `${provenance.created.name} ${provenance.created.version}`.trim();
           const current = provenance.current ? ` · Current: ${provenance.current.name} ${provenance.current.version}` : "";
-          el.createDiv({ cls: "cst-live-header-meta cst-template-provenance", text: `Created with ${created}${current}` });
+          const more = el.querySelector(".cst-case-more") ?? el;
+          const details = more.createEl("details", { cls: "cst-template-provenance" });
+          details.createEl("summary", { text: "Details" });
+          details.createDiv({ cls: "cst-live-header-meta", text: `Created with ${created}${current}` });
         }
       } catch (error) {
         console.error("CST template provenance display", error);
@@ -14878,8 +16774,10 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
     for (const doc of this.workspaceDocuments()) {
       doc.querySelectorAll(".cst-live-header").forEach((el) => {
         if (el.dataset.cstSpecialty === specialty && el.dataset.cstSurgeon === surgeon) {
-          const row = el.querySelector(".cst-live-header-row");
-          if (row) row.textContent = `${surgeon} · ${gloves} · ${gown}`;
+          const gloveValue = el.querySelector(".cst-header-gloves");
+          const gownValue = el.querySelector(".cst-header-gown");
+          if (gloveValue) gloveValue.textContent = gloves;
+          if (gownValue) gownValue.textContent = gown;
           const syncLine = (selector, text2, className) => {
             let line = el.querySelector(selector);
             if (!text2) {
@@ -14889,7 +16787,7 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
             if (!line) {
               line = doc.createElement("div");
               line.className = className;
-              el.insertBefore(line, el.querySelector(".cst-actions"));
+              el.insertBefore(line, el.querySelector(".cst-pa-header"));
             }
             line.textContent = text2;
           };
@@ -14908,10 +16806,24 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
     const gown = data?.gown || "Unknown";
     const legend = available ? gloveLegend2(data?.gloves, this.settings) : "";
     const music = available ? String(data?.music || "").trim() : "";
-    const row = el.createDiv({
-      cls: `cst-live-header-row${available ? "" : " cst-warning"}`,
-      text: available ? `${ctx.surgeon} · ${gloves} · ${gown}` : `${ctx.surgeon} · profile unavailable (Sync pending)`
+    const actions = el.createDiv({ cls: "cst-actions cst-header-tools" });
+    const row = el.createDiv({ cls: "cst-live-header-row" });
+    const open = row.createEl("button", {
+      text: ctx.surgeon,
+      cls: "mod-cta cst-surgeon-open-primary",
+      attr: { "aria-label": `Open ${ctx.surgeon}` }
     });
+    row.createDiv({ cls: "cst-muted", text: this.specialtyLabel?.(ctx.specialty) ?? ctx.specialty });
+    if (available) {
+      const prefs = row.createDiv({ cls: "cst-header-prefs" });
+      for (const [label, value, cls] of [["Gloves", gloves, "cst-header-gloves"], ["Gown", gown, "cst-header-gown"]]) {
+        const field = prefs.createDiv();
+        field.createDiv({ text: label, cls: "cst-muted" });
+        field.createSpan({ text: value, cls });
+      }
+    } else {
+      row.createDiv({ cls: "cst-warning", text: "Profile unavailable · Sync pending" });
+    }
     if (legend) el.createDiv({ cls: "cst-live-header-meta cst-live-header-glove-key", text: legend });
     if (music) el.createDiv({ cls: "cst-live-header-meta cst-live-header-music", text: `Music: ${music}` });
     if (!available) {
@@ -14920,8 +16832,7 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
         cls: "cst-warning"
       });
     }
-    const actions = el.createDiv({ cls: "cst-actions" });
-    const open = actions.createEl("button", { text: `Open ${ctx.surgeon}`, cls: "mod-cta cst-surgeon-open-primary" });
+    if (available) this.renderPAHeader?.(el, data.cst_id);
     open.onclick = async () => {
       try {
         await this.activateSidebarAt(ctx.specialty, ctx.surgeon);
@@ -14931,11 +16842,16 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
     };
     open.disabled = !available;
     if (!available) open.setAttribute("title", "Wait for the surgeon registry record to sync before opening the profile.");
-    const add = actions.createEl("button", { text: `+ New ${ctx.surgeon} Case` });
-    add.onclick = () => this.openNewCase(ctx.specialty, ctx.surgeon);
-    add.disabled = !available;
-    if (!available) add.setAttribute("title", "Wait for the surgeon registry record to sync before creating another case.");
-    this.addCaseDeleteButton(el, actions, ctx.file);
+    let pin;
+    try {
+      pin = await this.casePinState?.(ctx.file);
+    } catch (error) {
+      console.warn("CST Notes pin unavailable", error);
+    }
+    this.addCaseDeleteButton(el, actions, ctx.file, {
+      pin,
+      newCase: available ? () => this.openNewCase(ctx.specialty, ctx.surgeon) : null
+    });
   }
   async renderSurgeonProfile(el, ctx) {
     const node = this.app.vault.getAbstractFileByPath(ctx.sourcePath);
@@ -14966,7 +16882,6 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
     const grid = el.createDiv({ cls: "cst-modal-grid" });
     grid.createEl("label", { text: "Gloves" });
     const glove = makeInput(grid, { value: data.gloves });
-    glove.onkeydown = exitSingleLineOnEnter;
     addGloveHelp(grid, this.settings);
     grid.createEl("label", { text: "Gown" });
     const gown = makeSelect(grid, "Gown");
@@ -14974,7 +16889,7 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
     gown.value = data.gown;
     grid.createEl("label", { text: "Music preferences" });
     const music = makeInput(grid, { value: data.music || "", placeholder: "Optional" });
-    music.onkeydown = exitSingleLineOnEnter;
+    music.setAttribute("aria-label", "Music preferences");
     let expectedFingerprint = this.surgeonRecordFingerprint(data);
     let dirtyGloves = false;
     let dirtyGown = false;
@@ -14989,7 +16904,7 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
       dirtyMusic = true;
     };
     const actions = el.createDiv({ cls: "cst-actions" });
-    const save = actions.createEl("button", { text: "Save profile" });
+    const save = actions.createEl("button", { text: "Save profile", cls: "mod-cta" });
     save.onclick = async () => {
       if (save.disabled) return;
       save.disabled = true;
@@ -15024,6 +16939,7 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
     };
     const add = actions.createEl("button", { text: `+ New ${surgeon} Case` });
     add.onclick = () => this.openNewCase(specialty, surgeon);
+    this.renderPAProfile?.(el, data.cst_id, surgeon);
   }
   async renderCaseList(el, ctx) {
     const node = this.app.vault.getAbstractFileByPath(ctx.sourcePath);
@@ -15052,6 +16968,7 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
     for (const f of cases) {
       const li = ul.createEl("li");
       const a = li.createEl("a", { text: f.basename, href: "#" });
+      a.setAttribute("data-cst-case-path", f.path);
       a.onclick = (e) => {
         e.preventDefault();
         this.navigateFromUI(`Open ${f.basename}`, () => this.openFile(f));
@@ -15096,9 +17013,10 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
     for (const item of items) {
       const tr = table.createEl("tr");
       tr.createEl("td", { text: item.kind });
-      tr.createEl("td", { text: item.specialty });
+      tr.createEl("td", { text: this.specialtyLabel(item.specialty) });
       const td = tr.createEl("td");
       const a = td.createEl("a", { text: item.kind === "Case" ? `${item.surgeon} — ${item.name}` : item.name, href: "#" });
+      if (item.kind === "Case") a.setAttribute("data-cst-case-path", item.file.path);
       a.onclick = (e) => {
         e.preventDefault();
         this.navigateFromUI(`Open ${item.file.basename}`, () => this.openFile(item.file));
@@ -15113,6 +17031,7 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
       const c = this.caseContext(f);
       const li = ul.createEl("li");
       const a = li.createEl("a", { text: `${c.surgeon} — ${f.basename}`, href: "#" });
+      a.setAttribute("data-cst-case-path", f.path);
       a.onclick = (e) => {
         e.preventDefault();
         this.navigateFromUI(`Open ${f.basename}`, () => this.openFile(f));
@@ -15159,7 +17078,7 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
       const data = await this.getSurgeonData(row.specialty, row.surgeon, { createIfMissing: false });
       const li = ul.createEl("li");
       const graph = this.surgeonGraphPath(row.specialty, row.surgeon);
-      const a = li.createEl("a", { text: `${row.specialty} — ${row.surgeon}`, href: "#" });
+      const a = li.createEl("a", { text: `${this.specialtyLabel(row.specialty)} — ${row.surgeon}`, href: "#" });
       a.onclick = (e) => {
         e.preventDefault();
         this.navigateFromUI(`Open ${row.surgeon} profile`, () => this.openPath(graph));
@@ -15187,17 +17106,10 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
     quick.onclick = () => new QuickCaseModal(this).open();
   }
   async renderTemplateAdmin(el) {
-    if (this.exampleCase() && !this.settings.templateReviewCompleted) {
+    if (this.exampleCase() && !this.settings.onboardingDismissed && !this.onboardingDone() && !this.settings.onboardingCompleted?.templateEdit) {
       const guide = el.createDiv({ cls: "cst-onboarding-card" });
       guide.createEl("h3", { text: "Getting started: review templates" });
-      guide.createEl("p", { text: "Templates control the starting sections for new cases. Open any template below, review or edit it, then return here and mark this step complete." });
-      const complete = guide.createEl("button", { text: "Mark template review complete", cls: "mod-cta" });
-      complete.onclick = async () => {
-        this.settings.templateReviewCompleted = true;
-        await this.saveSettings();
-        guide.remove();
-        new Notice("Template review completed.");
-      };
+      guide.createEl("p", { text: "Templates give new cases their starting sections. Save a change to the text to complete this step." });
     }
     const prefix = this.p("_Templates/Cases") + "/";
     const examplePath = this.exampleTemplatePath?.() || this.p("_Templates/Cases/Example.md");
@@ -15210,7 +17122,9 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
     for (const f of files) {
       const version2 = await this.ensureTemplateVersion(f, false);
       const tr = table.createEl("tr");
-      tr.createEl("td", { text: f.path === examplePath ? "Example template" : f.path === defaultPath ? "Default" : f.path.slice(prefix.length).replace(/\.md$/, "") });
+      const name = f.path.slice(prefix.length).replace(/\.md$/, "");
+      const displayName = name === "GU" && files.some((file) => file.path === prefix + "Urology.md") ? "Urology (GU)" : this.specialtyLabel(name);
+      tr.createEl("td", { text: f.path === examplePath ? "Example template" : f.path === defaultPath ? "Default" : displayName });
       tr.createEl("td", { text: `v${version2 || 1}` });
       const td = tr.createEl("td");
       const b = td.createEl("button", { text: "Open" });
@@ -15388,8 +17302,8 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
         if (lines[1]) lines[1].textContent = guidance.examples;
       });
       const visible = /* @__PURE__ */ new Map();
-      doc.querySelectorAll(".cst-live-header").forEach((header2) => {
-        const specialty = header2.dataset.cstSpecialty, surgeon = header2.dataset.cstSurgeon;
+      doc.querySelectorAll(".cst-live-header").forEach((header3) => {
+        const specialty = header3.dataset.cstSpecialty, surgeon = header3.dataset.cstSurgeon;
         if (specialty && surgeon) visible.set(`${specialty}\0${surgeon}`, { specialty, surgeon });
       });
       for (const { specialty, surgeon } of visible.values()) {
@@ -15397,10 +17311,11 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
         if (data && !data.unavailable) this.refreshSurgeonHeaderDisplays(specialty, surgeon, data);
       }
     }
+    this.refreshPALists?.();
     this.scheduleGraphRebuild?.(500);
   }
-  async renderConfig(el) {
-    const rows = [
+  renderConfig(el) {
+    const rows = () => [
       ["Content root", this.contentRoot],
       ["Backend root", this.settings.backendRoot]
     ];
@@ -15488,7 +17403,7 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
       if (this.settings.initialized && !await this.quickStructureCheck()) {
         throw new Error("Specialty creation is paused until this device has a complete CST vault.");
       }
-      const requested = validatedPathSegment(name, "Specialty");
+      const requested = this.specialtyKey(validatedPathSegment(name, "Specialty"));
       const collision = this.getSpecialties().find((existing) => existing.normalize("NFC").toLocaleLowerCase() === requested.normalize("NFC").toLocaleLowerCase());
       const specialty = collision || requested;
       const folderPath = cleanPath(this.contentRoot, specialty);
@@ -15508,7 +17423,7 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
         throw new Error(`Specialty template path exists and is not a file: ${templatePath}`);
       }
       if (!(templateFile instanceof TFile)) {
-        const body = defaultFile instanceof TFile ? await this.app.vault.read(defaultFile) : sectionBody(specialty);
+        const body = defaultFile instanceof TFile && !/^(?:GU|Urology)$/i.test(specialty) ? await this.app.vault.read(defaultFile) : sectionBody(specialty);
         templateFile = await this.ensureTextFile(templatePath, body);
       }
       await this.ensureTemplateVersion(templateFile, false);
@@ -15549,24 +17464,24 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
     await this.mutateSurgeonRegistry((registry) => {
       for (const change of changes) {
         if (!Object.prototype.hasOwnProperty.call(change, "expected")) continue;
-        const key4 = this.surgeonKey(change.specialty, change.surgeon);
-        const current = registry.surgeons[key4] || null;
+        const key5 = this.surgeonKey(change.specialty, change.surgeon);
+        const current = registry.surgeons[key5] || null;
         const expected = change.expected == null ? null : JSON.parse(JSON.stringify(change.expected));
         if (JSON.stringify(current) !== JSON.stringify(expected)) {
           throw new Error(`Surgeon registry changed during the Admin operation at ${change.specialty} / ${change.surgeon}.`);
         }
       }
       for (const change of changes) {
-        const key4 = this.surgeonKey(change.specialty, change.surgeon);
-        if (change.data == null) delete registry.surgeons[key4];
-        else registry.surgeons[key4] = JSON.parse(JSON.stringify(change.data));
+        const key5 = this.surgeonKey(change.specialty, change.surgeon);
+        if (change.data == null) delete registry.surgeons[key5];
+        else registry.surgeons[key5] = JSON.parse(JSON.stringify(change.data));
       }
     }, options);
   }
   async captureAdminCasePreimages(files) {
     return await Promise.all((files || []).map(async (file) => {
       const text2 = await this.app.vault.read(file);
-      const missing = ["cst_id", "created", "last_verified"].filter((key4) => !frontmatterTopLevelScalar(text2, key4));
+      const missing = ["cst_id", "created", "last_verified"].filter((key5) => !frontmatterTopLevelScalar(text2, key5));
       if (missing.length) {
         throw new Error(`Admin stopped because ${file.path} is missing persistent metadata (${missing.join(", ")}). Run Initialize / Repair before moving surgeon cases.`);
       }
@@ -15656,9 +17571,9 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
       if (!normalizePath(String(item.path || "")).startsWith(oldRoot + "/")) {
         throw new Error("Relocated child inventory escaped the expected surgeon folder.");
       }
-      const relative = item.path.slice(oldRoot.length).replace(/^\/+/, "");
-      validatePortableVaultPath(cleanPath(newRoot, relative), "Relocated child path");
-      inventory.push(`${item instanceof TFolder ? "folder" : item instanceof TFile ? "file" : "item"}:${relative}`);
+      const relative2 = item.path.slice(oldRoot.length).replace(/^\/+/, "");
+      validatePortableVaultPath(cleanPath(newRoot, relative2), "Relocated child path");
+      inventory.push(`${item instanceof TFolder ? "folder" : item instanceof TFile ? "file" : "item"}:${relative2}`);
       if (item instanceof TFolder) stack.push(...item.children);
     }
     inventory.sort((a, b) => a.localeCompare(b));
@@ -15851,6 +17766,7 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
     mergedCandidate.last_verified = nowISO();
     mergedCandidate.schema_version = SCHEMA_VERSION;
     const merged = this.adminRegistryRecord(mergedCandidate, targetSpecialty, targetSurgeon);
+    const paMerge = await this.paLibrary?.prepareMerge(sourcePortable.cst_id, merged.cst_id);
     const preimages = await this.captureAdminCasePreimages(sourceCases);
     const affected = [...sourceCases];
     const registryFile = this.app.vault.getAbstractFileByPath(this.surgeonRegistryPath());
@@ -15868,7 +17784,8 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
       sourceRecord,
       targetRecord,
       merged,
-      preimages
+      preimages,
+      paMerge
     });
   }
   async executeMergeSurgeonsTransaction(plan) {
@@ -15913,6 +17830,7 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
       if (this.app.vault.getAbstractFileByPath(sourceFolderPath) instanceof TFolder) {
         throw new Error("Source surgeon folder could not be removed.");
       }
+      await plan.paMerge?.commit();
     } catch (error) {
       const rollbackErrors = [];
       if (sourceQuarantined || !(this.app.vault.getAbstractFileByPath(sourceFolderPath) instanceof TFolder)) {
@@ -15972,7 +17890,7 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
   }
   canonicalCaseHeading(label) {
     const raw = String(label || "").trim().replace(/:$/, "").replace(/\s+/g, " ");
-    const key4 = raw.toLowerCase().replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+    const key5 = raw.toLowerCase().replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
     const aliases = {
       "case": "Case",
       "overview": "Case",
@@ -16020,7 +17938,7 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
       "other": "Notes",
       "other notes": "Notes"
     };
-    return aliases[key4] || raw;
+    return aliases[key5] || raw;
   }
   async inferSpineVariant(file, rawText = null, expectedPath = "") {
     expectedPath = normalizePath(String(expectedPath || file?.path || ""));
@@ -16054,23 +17972,23 @@ Diagnostic persistence also failed: ${diagnosticError?.stack || diagnosticError}
       if (/^(gloves|md|pa)$/i.test(label)) continue;
       heads.push({ start: m.index, end: m.index + m[0].length, level: m[1].length, label });
     }
-    const sections2 = /* @__PURE__ */ new Map();
+    const sections3 = /* @__PURE__ */ new Map();
     const unknown = [];
     const first = heads[0]?.start ?? body.length;
     const preamble = body.slice(0, first).trim();
-    if (preamble) sections2.set("Case", preamble);
+    if (preamble) sections3.set("Case", preamble);
     for (let i = 0; i < heads.length; i++) {
       const h = heads[i];
       const next = heads[i + 1]?.start ?? body.length;
       const content = body.slice(h.end, next).trim();
       if (!content) continue;
       const canon = this.canonicalCaseHeading(h.label);
-      if (sections2.has(canon)) sections2.set(canon, `${sections2.get(canon)}
+      if (sections3.has(canon)) sections3.set(canon, `${sections3.get(canon)}
 
 ${content}`.trim());
-      else sections2.set(canon, content);
+      else sections3.set(canon, content);
     }
-    return { title: title.text.replace(/^[ \t]{0,3}#\s+/, "").trim(), sections: sections2, unknown };
+    return { title: title.text.replace(/^[ \t]{0,3}#\s+/, "").trim(), sections: sections3, unknown };
   }
   hydrateTemplateBody(templateBody, parsed) {
     const knownTemplateLabels = /* @__PURE__ */ new Set();
@@ -16144,19 +18062,21 @@ ${content}`.trim());
     const canon = this.canonicalCaseHeading(label);
     const direct = templateHeadings.find((x) => x.canonical.toLowerCase() === canon.toLowerCase());
     if (direct) return direct.label;
-    const key4 = String(label || "").toLowerCase();
+    const key5 = String(label || "").toLowerCase();
     const prefer = (name) => templateHeadings.find((x) => x.canonical === name || x.label === name)?.label || name;
-    if (/pearl|tip/.test(key4)) return prefer("Tips");
-    if (/position/.test(key4)) return prefer("Position");
-    if (/drap/.test(key4)) return prefer("Drape");
-    if (/mayo.*flow|sequence|order/.test(key4)) return prefer("Mayo Flow");
-    if (/mayo/.test(key4)) return prefer("Mayo");
-    if (/basin/.test(key4)) return prefer("Basin");
-    if (/back.*table/.test(key4)) return prefer("Back Table");
-    if (/tray|set|instrument|equipment|implant|retractor|kerrison|karlin|special.*setup|setup/.test(key4)) return prefer("Trays");
-    if (/sutur|clos(?:ing|ure)/.test(key4)) return prefer("Sutures");
-    if (/dressings/.test(key4)) return prefer("Dressings");
-    if (/dressing|bandage/.test(key4)) return prefer("Dressings");
+    if (/pearl|tip/.test(key5)) return prefer("Tips");
+    if (/position/.test(key5)) return prefer("Position");
+    if (/drap/.test(key5)) return prefer("Drape");
+    if (/mayo.*flow|sequence|order/.test(key5)) {
+      return templateHeadings.find((h) => h.canonical === "Mayo Flow")?.label || prefer("Mayo");
+    }
+    if (/mayo/.test(key5)) return prefer("Mayo");
+    if (/basin/.test(key5)) return prefer("Basin");
+    if (/back.*table/.test(key5)) return prefer("Back Table");
+    if (/tray|set|instrument|equipment|implant|retractor|kerrison|karlin|special.*setup|setup/.test(key5)) return prefer("Trays");
+    if (/sutur|clos(?:ing|ure)/.test(key5)) return prefer("Sutures");
+    if (/dressings/.test(key5)) return prefer("Dressings");
+    if (/dressing|bandage/.test(key5)) return prefer("Dressings");
     return prefer("Notes");
   }
   migrationLabelFromLine(line) {
@@ -16247,8 +18167,7 @@ ${content}`.trim());
           const label = String(plain[1] || "").trim();
           const canonical = this.canonicalCaseHeading(label);
           const previous = markers[markers.length - 1];
-          const previousTarget = previous ? this.migrationSuggestedHeading(previous.label, templateHeadings) : "";
-          const nestedMayoFlowLabel = canonical === "Mayo" && this.canonicalCaseHeading(previousTarget) === "Mayo Flow";
+          const nestedMayoFlowLabel = canonical === "Mayo" && this.canonicalCaseHeading(previous?.label || "") === "Mayo Flow";
           if (!/^md$/i.test(label) && !nestedMayoFlowLabel) {
             markers.push({ line: i, level: 2, label, start: offset, end: offset + line.length, special: /^gloves$/i.test(label) ? "gloves" : "" });
           }
@@ -16297,9 +18216,9 @@ ${CASE_HEADER_BLOCK}
 
 ${body.slice(title.end).replace(/^\s+/, "")}`.replace(/\n{4,}/g, "\n\n\n");
   }
-  migrationSectionContent(text2, heading) {
+  migrationSectionContent(text2, heading2) {
     text2 = String(text2 || "");
-    const escaped = String(heading).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const escaped = String(heading2).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const re = new RegExp(`^(#{2,6})\\s+${escaped}\\s*$`, "mi");
     const m = re.exec(text2);
     if (!m) return "";
@@ -16316,17 +18235,17 @@ ${body.slice(title.end).replace(/^\s+/, "")}`.replace(/\n{4,}/g, "\n\n\n");
     }
     return text2.slice(startAt, endAt).trim();
   }
-  insertMigrationSection(text2, heading, content) {
+  insertMigrationSection(text2, heading2, content) {
     text2 = String(text2 || "");
     const body = String(content || "").replace(/^\s*\n/, "").replace(/\s*$/, "");
     if (!body) return text2;
-    const escaped = String(heading).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const escaped = String(heading2).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const re = new RegExp(`^(#{2,6})\\s+${escaped}\\s*$`, "mi");
     const m = re.exec(text2);
     if (!m) {
       return `${text2.replace(/\s*$/, "")}
 
-## ${heading}
+## ${heading2}
 
 ${body}
 `;
@@ -16353,17 +18272,17 @@ ${merged}
 ${text2.slice(endAt).replace(/^\s+/, "")}`;
   }
   moveMigrationBlock(destination, block, target) {
-    const heading = target || block?.suggested || "Notes";
-    const body = this.extractMigrationSectionBody(block, heading);
+    const heading2 = target || block?.suggested || "Notes";
+    const body = this.extractMigrationSectionBody(block, heading2);
     if (!body) return String(destination || "");
-    if (heading === "Keep as Custom Heading") {
+    if (heading2 === "Keep as Custom Heading") {
       return `${String(destination || "").replace(/\s*$/, "")}
 
 ## ${block.label}
 
 ${body}`;
     }
-    return this.insertMigrationSection(destination || "", heading, body);
+    return this.insertMigrationSection(destination || "", heading2, body);
   }
   migrationUnresolved(sourceText, destinationText, templateBody, working = {}) {
     if (this.collectLegacyTransferLeftovers) return this.collectLegacyTransferLeftovers(sourceText, destinationText, templateBody, working);
@@ -16727,9 +18646,9 @@ ${JSON.stringify(state, null, 2)}
       state.order = (state.order || []).filter((path) => !matches(path));
       changed2 = changed2 || state.order.length !== originalLength;
       for (const collection of [state.status, state.working]) {
-        for (const key4 of Object.keys(collection || {})) {
-          if (!matches(key4)) continue;
-          delete collection[key4];
+        for (const key5 of Object.keys(collection || {})) {
+          if (!matches(key5)) continue;
+          delete collection[key5];
           changed2 = true;
         }
       }
@@ -16767,11 +18686,11 @@ ${JSON.stringify(state, null, 2)}
       if (!confirmed.size) return { retired: 0, backupRoot };
       const state = await this.loadMigrationSession();
       if (!state) return { retired: 0, backupRoot };
-      let retired = 0;
+      let retired2 = 0;
       const originalOrder = state.order || [];
       state.order = originalOrder.filter((path) => {
         if (!confirmed.has(path)) return true;
-        retired++;
+        retired2++;
         return false;
       });
       for (const collection of [state.status, state.working]) {
@@ -16779,15 +18698,15 @@ ${JSON.stringify(state, null, 2)}
       }
       if (confirmed.has(state.currentPath)) state.currentPath = "";
       if (confirmed.has(state.lastSaved?.path)) state.lastSaved = null;
-      if (!retired) return { retired: 0, backupRoot };
+      if (!retired2) return { retired: 0, backupRoot };
       this.reconcileMigrationSessionState(state);
       try {
         await this.saveMigrationSession(state);
         try {
-          await this.appendLog("Retire confirmed-missing migration entries", `${retired} entr${retired === 1 ? "y" : "ies"} · backup ${backupRoot}`);
+          await this.appendLog("Retire confirmed-missing migration entries", `${retired2} entr${retired2 === 1 ? "y" : "ies"} · backup ${backupRoot}`);
         } catch (_) {
         }
-        return { retired, backupRoot };
+        return { retired: retired2, backupRoot };
       } catch (error) {
         if (!/session changed on another window or device/i.test(String(error?.message || error))) throw error;
         lastConflict = error;
@@ -16910,7 +18829,7 @@ ${JSON.stringify(state, null, 2)}
     const c = this.caseContext(file);
     if (!c) throw new Error("Selected note is not a managed case.");
     const working = state.working[path] || (state.working[path] = {});
-    const hasWorking = (key4) => Object.prototype.hasOwnProperty.call(working, key4);
+    const hasWorking = (key5) => Object.prototype.hasOwnProperty.call(working, key5);
     const raw = await this.app.vault.read(file);
     if (c.specialty.toLowerCase() === "spine" && !working.variant) working.variant = await this.inferSpineVariant(file, raw) || "";
     const variant = working.variant || "";
@@ -17181,7 +19100,7 @@ ${CASE_HEADER_BLOCK}
           rollbackErrors.push(rollback.message || String(rollback));
         }
       }
-      for (const key4 of Object.keys(state)) delete state[key4];
+      for (const key5 of Object.keys(state)) delete state[key5];
       Object.assign(state, preCommitState);
       if (preCommitBaseline != null) this.setMigrationSessionBaseline(state, preCommitBaseline);
       if (rollbackErrors.length) {
@@ -17226,7 +19145,8 @@ ${CASE_HEADER_BLOCK}
     const savedOriginal = await this.app.vault.read(backup);
     const restoredBody = this.stripResourceMarkers?.(savedOriginal) ?? savedOriginal;
     const images = await this.attachmentRecovery?.prepareRestore({ text: restoredBody, originalPath: targetPath, targetPath });
-    const original = images?.text ?? restoredBody;
+    const recoveredText = images?.text ?? restoredBody;
+    const original = last.caseRename && last.caseRename.after === target.basename ? this.renamedCaseText(recoveredText, last.caseRename.before, target.basename) : recoveredText;
     const migratedCaseText = await this.app.vault.read(target);
     if (shortHash(migratedCaseText) !== postCaseHash) {
       throw new Error("Undo stopped because the migrated case was edited after Save & Next. Copy those edits elsewhere before retrying.");
@@ -17244,8 +19164,8 @@ ${CASE_HEADER_BLOCK}
       } else {
         const parsedBackup = this.parseSurgeonRegistryText(await this.app.vault.read(registryBackup));
         if (parsedBackup.invalid) throw new Error(`Undo surgeon snapshot is invalid: ${parsedBackup.error}.`);
-        const key4 = this.surgeonKey(checkpointSpecialty, checkpointSurgeon);
-        originalSurgeon = parsedBackup.registry.surgeons?.[key4] || null;
+        const key5 = this.surgeonKey(checkpointSpecialty, checkpointSurgeon);
+        originalSurgeon = parsedBackup.registry.surgeons?.[key5] || null;
       }
       migratedSurgeon = registryState.data;
       if (!originalSurgeon || !migratedSurgeon) throw new Error("Undo surgeon checkpoint is incomplete.");
@@ -17311,7 +19231,7 @@ ${CASE_HEADER_BLOCK}
           rollbackErrors.push(rollback.message || String(rollback));
         }
       }
-      for (const key4 of Object.keys(state)) delete state[key4];
+      for (const key5 of Object.keys(state)) delete state[key5];
       Object.assign(state, preUndoState);
       if (preUndoBaseline != null) this.setMigrationSessionBaseline(state, preUndoBaseline);
       if (rollbackErrors.length) {
@@ -17396,42 +19316,26 @@ created: ${yamlString(nowISO())}
     }
     return file;
   }
-  extractSection(text2, heading) {
-    const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const re = new RegExp(`^##\\s+${escaped}\\s*$`, "mi");
-    const m = re.exec(text2);
-    if (!m) return "";
-    const start = m.index + m[0].length;
-    const rest = text2.slice(start);
-    const next = /^##\s+/m.exec(rest);
-    return (next ? rest.slice(0, next.index) : rest).trim();
+  // Early templates included both Dressing and Dressings. Treat them as one
+  // choice, without rewriting the headings in the user's existing case.
+  importSectionRanges(text2, heading2) {
+    const ranges = importRanges(text2, frontmatterBlock(text2)?.end || 0);
+    if (!heading2) return ranges;
+    const key5 = sectionLabel(heading2).toLowerCase();
+    return ranges.filter((section) => section.key === key5);
   }
-  insertSection(editor, heading, content) {
-    let text2 = editor.getValue();
-    const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const re = new RegExp(`^##\\s+${escaped}\\s*$`, "mi");
-    const m = re.exec(text2);
-    if (!m) {
-      text2 = text2.replace(/\s*$/, "") + `
-
-## ${heading}
-
-${content.trim()}
-`;
-      editor.setValue(text2);
-      return;
-    }
-    const start = m.index + m[0].length;
-    const rest = text2.slice(start);
-    const next = /^##\s+/m.exec(rest);
-    const end = next ? start + next.index : text2.length;
-    const before = text2.slice(0, end).replace(/\s*$/, "");
-    const after = text2.slice(end).replace(/^\s*/, "");
-    editor.setValue(`${before}
-
-${content.trim()}
-
-${after}`.trimEnd() + "\n");
+  extractSection(text2, heading2) {
+    return this.importSectionRanges(text2, heading2).map(({ start, end }) => text2.slice(start, end).trim()).filter(Boolean).join("\n\n");
+  }
+  insertSection(editor, heading2, content) {
+    const text2 = editor.getValue(), newline = text2.includes("\r\n") ? "\r\n" : "\n";
+    const section = this.importSectionRanges(text2, heading2)[0];
+    const end = section?.end ?? text2.length;
+    const before = text2.slice(0, end).trimEnd(), after = text2.slice(end);
+    const gap = newline + newline;
+    const body = content.trim().replace(/\r?\n/g, newline);
+    const title = section ? "" : "## " + heading2 + gap;
+    editor.setValue(before + gap + title + body + (after ? gap + after : newline));
   }
 };
 var CaseDeletionModal = class extends Modal {
@@ -17495,7 +19399,13 @@ var OnboardingHideModal = class extends Modal {
     el.createEl("button", { text: "Cancel" }).onclick = () => this.close();
     el.createEl("button", { text: "Hide checklist", cls: "mod-cta" }).onclick = () => this.plugin.navigateFromUI("Hide checklist", async () => {
       this.plugin.settings.onboardingDismissed = true;
-      await this.plugin.saveSettings();
+      try {
+        await this.plugin.saveSettings();
+      } catch (error) {
+        this.plugin.settings.onboardingDismissed = false;
+        this.plugin.refreshOnboarding();
+        throw error;
+      }
       this.plugin.refreshOnboarding();
       this.close();
     });
@@ -17583,6 +19493,13 @@ var CSTSidebarView = class extends ItemView {
     this.renderTimer = null;
     this.searchTimer = null;
     this.refreshPending = false;
+    this.searchReturn = null;
+    this.hasList = false;
+    if (this.tourEl) {
+      this.plugin.onboardingHosts?.delete(this.tourEl);
+      clearTour(this.tourEl);
+    }
+    this.plugin.refreshListReturns?.();
     this.contentEl.empty();
     this.shellReady = false;
   }
@@ -17596,71 +19513,102 @@ var CSTSidebarView = class extends ItemView {
     const el = this.contentEl;
     el.empty();
     el.addClass("cst-app-view");
-    const top = el.createDiv({ cls: "cst-app-top" });
-    const titleWrap = top.createDiv();
-    titleWrap.createEl("div", { text: "CST Notes", cls: "cst-app-title" });
-    titleWrap.createEl("div", { text: Platform.isMobile ? "Mobile case workspace" : "Case workspace", cls: "cst-muted cst-app-subtitle" });
-    const actions = el.createDiv({ cls: "cst-app-actions" });
-    this.makeAction(actions, "+ New Case", () => this.plugin.openNewCase(), true);
-    this.makeAction(actions, "Templates", () => this.plugin.navigateFromUI("Templates", () => this.plugin.openPath(this.plugin.p("Admin/Backend/Templates.md"))));
-    this.makeAction(actions, "+ Surgeon", () => this.plugin.openNewSurgeon());
-    const home = el.createDiv({ cls: "cst-app-home-nav cst-panel-home-nav" });
-    this.homeButton = this.makeAction(home, "Home", () => this.navigateHome());
-    this.searchInput = makeInput(el, { value: this.query, placeholder: "Search surgeon or case…" });
+    const shell = el.createDiv({ cls: "cst-app-shell", attr: { role: "region", "aria-label": "CST Notes" } });
+    const top = shell.createDiv({ cls: "cst-app-top" });
+    this.homeButton = this.makeAction(top, "Cases", () => this.navigateHome());
+    this.homeButton.addClass("cst-app-brand");
+    this.homeButton.addClass("cst-app-title");
+    this.homeButton.setAttribute("aria-label", "Home");
+    this.homeButton.setAttribute("title", "Home");
+    cstIcon(this.homeButton, "cst-open-kelly", "cst-app-mark");
+    this.newCaseButton = this.makeAction(top, "+ New Case", () => this.plugin.openNewCase(), true);
+    this.newCaseButton.disabled = true;
+    this.tourEl = shell.createDiv({ cls: "cst-home-checklist" });
+    const actions = shell.createDiv({ cls: "cst-app-actions" });
+    const templates = this.makeAction(actions, "Templates", () => this.plugin.navigateFromUI("Templates", () => this.plugin.openPath(this.plugin.p("Admin/Backend/Templates.md"))));
+    cstIcon(templates, "layout-template");
+    const surgeon = this.makeAction(actions, "New Surgeon", () => this.plugin.openNewSurgeon());
+    cstIcon(surgeon, "user-plus");
+    const admin = this.makeAction(actions, "", () => this.plugin.navigateFromUI("Open CST Admin", () => this.plugin.openAdmin()));
+    admin.setAttribute("aria-label", "Admin");
+    admin.setAttribute("title", "Admin and settings");
+    admin.addClass("cst-app-admin");
+    cstIcon(admin, "settings");
+    const search = shell.createDiv({ cls: "cst-search-box" });
+    cstIcon(search, "search");
+    this.searchInput = makeInput(search, { value: this.query, placeholder: "Search surgeon or case…" });
     this.searchInput.addClass("cst-app-search");
+    this.searchInput.setAttribute("aria-label", "Search surgeon or case");
     this.searchInput.setAttribute("autocapitalize", "off");
     this.searchInput.setAttribute("autocomplete", "off");
     this.searchInput.oninput = () => {
+      this.plugin.cancelHomePull?.();
       this.query = this.searchInput.value;
+      this.newCaseButton.disabled = true;
       if (this.searchTimer) window.clearTimeout(this.searchTimer);
       this.searchTimer = window.setTimeout(() => {
         this.searchTimer = null;
         this.plugin.navigateFromUI("Refresh CST search", () => this.renderContent({ preserveScroll: false }));
       }, 90);
     };
-    this.chipsEl = el.createDiv({ cls: "cst-specialty-chips" });
-    this.bodyEl = el.createDiv({ cls: "cst-app-body" });
-    const footer2 = el.createDiv({ cls: "cst-app-footer" });
-    const admin = footer2.createEl("button", { text: "Admin" });
-    admin.onclick = () => this.plugin.navigateFromUI("Open CST Admin", () => this.plugin.openAdmin());
-    footer2.createSpan({ text: `v${PLUGIN_VERSION}`, cls: "cst-muted" });
+    this.clearSearch = this.makeAction(search, "Clear", () => {
+      this.searchInput.value = "";
+      this.searchInput.oninput();
+      this.searchInput.focus();
+    });
+    this.clearSearch.hidden = !this.query;
+    const catalog = shell.createDiv({ cls: "cst-app-specialties" });
+    const heading2 = catalog.createDiv({ cls: "cst-list-heading" });
+    heading2.createEl("h3", { text: "Specialties" });
+    this.makeAction(heading2, "Surgeons & PAs", () => this.showDirectory("people"));
+    this.chipsEl = catalog.createDiv({ cls: "cst-specialty-chips", attr: { role: "group", "aria-label": "Specialties" } });
+    this.bodyEl = shell.createDiv({ cls: "cst-app-body" });
+    this.bodyEl.setAttribute("aria-live", "polite");
     this.shellReady = true;
     this.renderChips();
   }
   renderChips({ preserveScroll = false } = {}) {
     if (!this.chipsEl) return;
-    const scrollLeft = this.chipsEl.scrollLeft;
+    const chipScrollTop = this.chipsEl.scrollTop;
     const route = this.routeSnapshot();
     const stage = document.createElement("div");
     this.homeButton?.classList.toggle("is-active", !route.query && !route.specialty && !route.surgeon);
     for (const specialty of this.plugin.getSpecialties()) {
-      const b = stage.createEl("button", { text: specialty });
-      if (route.specialty === specialty && !route.surgeon) b.addClass("is-active");
+      const b = stage.createEl("button", { text: this.plugin.specialtyLabel?.(specialty) ?? specialty });
+      b.dataset.specialty = specialty;
+      b.setAttribute("aria-pressed", String(!route.query && route.specialty === specialty));
       b.onclick = () => this.navigateSpecialty(specialty);
     }
     this.chipsEl.replaceChildren(...Array.from(stage.childNodes));
-    if (preserveScroll) this.chipsEl.scrollLeft = scrollLeft;
+    if (preserveScroll) this.chipsEl.scrollTop = chipScrollTop;
   }
   routeSnapshot() {
     return {
+      ...this.panel ? { panel: this.panel } : {},
       query: String(this.query || ""),
       specialty: String(this.specialty || ""),
       surgeon: String(this.surgeon || "")
     };
   }
   routeKey(route = this.routeSnapshot()) {
-    return JSON.stringify([route.query, route.specialty, route.surgeon]);
+    return JSON.stringify([route.query, route.specialty, route.surgeon, route.panel || ""]);
   }
-  async requestRoute(route, { preserveScroll = false } = {}) {
+  async requestRoute(route, { preserveScroll = false, searchReturn = null, position = null } = {}) {
+    this.plugin.cancelHomePull?.();
     if (this.renderTimer) window.clearTimeout(this.renderTimer);
+    if (this.searchTimer) window.clearTimeout(this.searchTimer);
     this.renderTimer = null;
+    this.searchTimer = null;
+    this.searchReturn = searchReturn;
     this.refreshPending = false;
+    if (this.newCaseButton) this.newCaseButton.disabled = true;
     this.query = String(route?.query || "");
+    this.panel = route?.panel || "";
     this.specialty = String(route?.specialty || "");
     this.surgeon = String(route?.surgeon || "");
     if (this.searchInput) this.searchInput.value = this.query;
     this.renderChips({ preserveScroll });
-    await this.renderContent({ preserveScroll });
+    await this.renderContent({ preserveScroll, position });
   }
   navigateHome() {
     this.plugin.navigateFromUI("Open CST home", () => this.requestRoute({ specialty: "", surgeon: "", query: "" }));
@@ -17669,7 +19617,13 @@ var CSTSidebarView = class extends ItemView {
     this.plugin.navigateFromUI(`Open ${specialty}`, () => this.requestRoute({ specialty, surgeon: "", query: "" }));
   }
   navigateSurgeon(specialty, surgeon) {
-    this.plugin.navigateFromUI(`Open ${surgeon}`, () => this.requestRoute({ specialty, surgeon, query: "" }));
+    if (this.renderedRouteKey !== this.routeKey()) return;
+    const searchReturn = this.query.trim() || this.panel ? {
+      route: this.routeSnapshot(),
+      scrollTop: this.contentEl.scrollTop,
+      chipScrollTop: this.chipsEl.scrollTop
+    } : null;
+    this.plugin.navigateFromUI(`Open ${surgeon}`, () => this.requestRoute({ specialty, surgeon, query: "" }, { searchReturn }));
   }
   async prepareForReveal(route = null) {
     if (route) {
@@ -17682,12 +19636,12 @@ var CSTSidebarView = class extends ItemView {
       await this.flushQueuedRender({ allowHidden: true });
     }
   }
-  restoreScroll(generation, routeKey, scrollTop, chipScrollLeft) {
+  restoreScroll(generation, routeKey, scrollTop, chipScrollTop) {
     if (generation !== this.renderEpoch || routeKey !== this.renderedRouteKey) return;
     this.contentEl.scrollTop = scrollTop;
-    if (this.chipsEl) this.chipsEl.scrollLeft = chipScrollLeft;
+    if (this.chipsEl) this.chipsEl.scrollTop = chipScrollTop;
   }
-  async renderContent({ preserveScroll = false } = {}) {
+  async renderContent({ preserveScroll = false, position = null } = {}) {
     if (!this.shellReady) this.buildShell();
     const el = this.bodyEl;
     if (!el) return;
@@ -17710,67 +19664,113 @@ var CSTSidebarView = class extends ItemView {
     const routeKey = this.routeKey(route);
     const stage = document.createElement("div");
     const q = route.query.trim().toLowerCase();
+    if (this.clearSearch) this.clearSearch.hidden = !route.query;
     if (q) await this.renderSearch(stage, q);
+    else if (route.panel === "people") this.renderPeople(stage);
     else if (route.surgeon && route.specialty) await this.renderSurgeon(stage, route.specialty, route.surgeon);
     else if (route.specialty) await this.renderSpecialty(stage, route.specialty);
     else await this.renderHome(stage);
     if (generation !== this.renderEpoch || routeKey !== this.routeKey() || el !== this.bodyEl) return false;
-    const scrollTop = this.contentEl.scrollTop;
-    const chipScrollLeft = this.chipsEl?.scrollLeft || 0;
+    const scrollTop = position?.scrollTop ?? this.contentEl.scrollTop;
+    const chipScrollTop = position?.chipScrollTop ?? this.chipsEl?.scrollTop ?? 0;
     el.replaceChildren(...Array.from(stage.childNodes));
     this.renderedRouteKey = routeKey;
+    if (q || !route.surgeon) this.searchReturn = null;
+    const hasList = !!(q || route.specialty || route.surgeon || route.panel);
+    if (this.hasList !== hasList) {
+      this.hasList = hasList;
+      this.plugin.refreshListReturns?.();
+    }
+    for (const chip of this.chipsEl?.children || []) {
+      chip.setAttribute("aria-pressed", String(!q && route.specialty === (chip.dataset.specialty ?? chip.textContent)));
+    }
+    if (this.newCaseButton) {
+      const specialty = q ? "" : route.specialty;
+      const surgeon = q ? "" : route.surgeon;
+      const unavailable = !!surgeon && stage.dataset.profileAvailable !== "true";
+      this.newCaseButton.disabled = unavailable;
+      this.newCaseButton.title = unavailable ? "Wait for the surgeon registry record to sync." : surgeon ? `New case for ${surgeon}` : specialty ? `New case in ${specialty}` : "New case";
+      this.newCaseButton.onclick = () => {
+        if (!unavailable) this.plugin.openNewCase(specialty, surgeon);
+      };
+    }
     if (!q && !route.specialty && !route.surgeon) {
       this.plugin.completeOnboarding("home");
-      const checklist = el.querySelector(".cst-home-checklist");
-      if (checklist) {
-        checklist.empty();
-        this.plugin.renderOnboarding(checklist);
-      }
     }
+    if (!q && route.specialty) this.plugin.completeOnboarding("hierarchy");
     if (!q && route.specialty && route.surgeon) {
-      this.plugin.completeOnboarding("hierarchy");
       if (stage.dataset.profileAvailable === "true") this.plugin.completeOnboarding("profile");
     }
-    if (preserveScroll) {
-      this.restoreScroll(generation, routeKey, scrollTop, chipScrollLeft);
+    this.plugin.renderOnboarding(this.tourEl, this);
+    if (preserveScroll || position) {
+      this.restoreScroll(generation, routeKey, scrollTop, chipScrollTop);
       if (typeof window.requestAnimationFrame === "function") {
-        window.requestAnimationFrame(() => this.restoreScroll(generation, routeKey, scrollTop, chipScrollLeft));
+        window.requestAnimationFrame(() => this.restoreScroll(generation, routeKey, scrollTop, chipScrollTop));
       }
     } else {
       this.contentEl.scrollTop = 0;
     }
     return true;
   }
+  showDirectory(panel) {
+    this.plugin.navigateFromUI("Browse CST Notes", () => this.requestRoute({ panel }));
+  }
+  renderPeople(el) {
+    const heading2 = el.createDiv({ cls: "cst-list-heading" });
+    heading2.createEl("h3", { text: "Surgeons & PAs" });
+    this.makeAction(heading2, "Back", () => this.navigateHome());
+    const list = el.createDiv({ cls: "cst-app-list" });
+    const library = list.createEl("button", { cls: "cst-app-row" });
+    library.createSpan({ cls: "cst-app-row-title", text: "PA library" });
+    library.createSpan({ cls: "cst-muted", text: "Manage names and glove preferences" });
+    library.onclick = () => this.plugin.navigateFromUI("PA library", () => this.plugin.openPALibrary());
+    const people = this.plugin.getSpecialties().flatMap((specialty) => this.plugin.getSurgeons(specialty).map((surgeon) => ({ surgeon, specialty })));
+    for (const { surgeon, specialty } of people.sort((a, b) => compareCSTNames(a.surgeon, b.surgeon))) {
+      const row = list.createEl("button", { cls: "cst-app-row" });
+      row.createSpan({ text: surgeon, cls: "cst-app-row-title" });
+      row.createSpan({ text: this.plugin.specialtyLabel?.(specialty) ?? specialty, cls: "cst-muted" });
+      row.onclick = () => this.navigateSurgeon(specialty, surgeon);
+    }
+    if (!people.length) el.createEl("p", { cls: "cst-muted", text: "Choose New Surgeon to add a profile." });
+  }
   async renderHome(el) {
-    this.plugin.renderOnboarding(el.createDiv({ cls: "cst-home-checklist" }));
-    const entries = (await this.plugin.caseEntries()).sort((a, b) => b.file.stat.mtime - a.file.stat.mtime);
-    el.createEl("h3", { text: "Recent cases" });
-    const recent = el.createDiv({ cls: "cst-app-list" });
-    if (!entries.length) recent.createEl("p", { text: "No cases yet.", cls: "cst-muted" });
-    for (const entry of entries.slice(0, 10)) {
+    const all = this.panel === "cases";
+    const entries = await (this.plugin.recentCaseEntries?.() ?? this.plugin.caseEntries());
+    if (this.plugin.hasUrologyConflict?.()) {
+      el.createEl("p", { cls: "cst-warning", text: "Both GU and Urology folders exist. Review them separately before moving cases." });
+    }
+    const heading2 = el.createDiv({ cls: "cst-list-heading" });
+    heading2.createEl("h3", { text: all ? "All cases" : "Recent cases" });
+    if (all) this.makeAction(heading2, "Back", () => this.navigateHome());
+    else if (entries.length) this.makeAction(heading2, "See all", () => this.showDirectory("cases"));
+    const recent = el.createDiv({ cls: "cst-app-list cst-app-recent" });
+    if (!entries.length) recent.createEl("p", { text: "Your recent cases will appear here. Select a specialty or choose New Case to get started.", cls: "cst-muted cst-app-empty" });
+    for (const entry of all ? entries : entries.slice(0, 5)) {
       const { file, context: c } = entry;
       const row = recent.createEl("button", { cls: "cst-app-row" });
       row.createSpan({ text: file.basename, cls: "cst-app-row-title" });
-      const detail = entry.usable ? `${c.specialty} · ${c.surgeon}` : `Pending review · path ${c.specialty} / ${c.surgeon}`;
+      if (entry.pinned) {
+        cstIcon(row, "pin", "cst-row-pin");
+        row.setAttribute("aria-label", `Pinned: ${file.basename} · ${c.surgeon}`);
+      }
+      const detail = entry.usable ? `${c.surgeon} · ${this.plugin.specialtyLabel?.(c.specialty) ?? c.specialty}` : `Pending review · path ${c.specialty} / ${c.surgeon}`;
       row.createSpan({ text: detail, cls: entry.usable ? "cst-muted" : "cst-warning" });
-      row.onclick = () => this.plugin.navigateFromUI(`Open ${file.basename}`, () => this.plugin.openFile(file));
+      row.onclick = () => this.plugin.navigateFromUI(`Open ${file.basename}`, () => this.plugin.openCaseEntry(entry));
     }
   }
   async renderSpecialty(el, specialty) {
-    const header2 = el.createDiv({ cls: "cst-app-section-head" });
-    const left = header2.createDiv();
-    left.createEl("h3", { text: specialty });
-    const add = header2.createEl("button", { text: "+ Case" });
-    add.onclick = () => this.plugin.openNewCase(specialty, "");
+    const header3 = el.createDiv({ cls: "cst-app-section-head" });
+    const left = header3.createDiv();
+    left.createEl("h3", { text: this.plugin.specialtyLabel?.(specialty) ?? specialty });
     const surgeons = this.plugin.getSurgeons(specialty);
-    const cases = (await this.plugin.caseEntries()).filter((entry) => entry.usable && entry.context.specialty === specialty).map((entry) => entry.file);
-    left.createEl("p", { text: `${surgeons.length} surgeons - ${cases.length} cases`, cls: "cst-muted" });
+    const cases = (await (this.plugin.recentCaseEntries?.() ?? this.plugin.caseEntries())).filter((entry) => entry.usable && entry.context.specialty === specialty);
+    left.createEl("p", { text: `${surgeons.length} surgeon${surgeons.length === 1 ? "" : "s"} · ${cases.length} case${cases.length === 1 ? "" : "s"}`, cls: "cst-muted" });
     const registryState = await this.plugin.readSurgeonRegistry({ create: false });
     const list = el.createDiv({ cls: "cst-app-list" });
     for (const surgeon of surgeons) {
       const d = this.plugin.surgeonDataFromRegistry(registryState.registry, specialty, surgeon, registryState.file) || await this.plugin.getSurgeonData(specialty, surgeon, { createIfMissing: false });
       const available = !!d?.cst_id && !d?.unavailable;
-      const count = cases.filter((f) => this.plugin.caseContext(f)?.surgeon === surgeon).length;
+      const count = cases.filter((entry) => entry.context.surgeon === surgeon).length;
       const wrap = list.createDiv({ cls: "cst-app-surgeon-wrap" });
       const row = wrap.createEl("button", { cls: "cst-app-row" });
       row.createSpan({ text: surgeon, cls: "cst-app-row-title" });
@@ -17789,24 +19789,30 @@ var CSTSidebarView = class extends ItemView {
       if (!available) plus.setAttribute("title", "Wait for the surgeon registry record to sync.");
     }
     if (!surgeons.length) el.createEl("p", { text: "No surgeons yet.", cls: "cst-muted" });
-    el.createEl("h3", { text: "Recent" });
+    if (!cases.length) return;
+    el.createEl("h3", { text: "Recent cases" });
     const rec = el.createDiv({ cls: "cst-app-list" });
-    for (const file of cases.slice().sort((a, b) => b.stat.mtime - a.stat.mtime).slice(0, 8)) {
-      const c = this.plugin.caseContext(file);
+    for (const entry of cases.slice(0, 8)) {
+      const { file, context: c } = entry;
       const row = rec.createEl("button", { cls: "cst-app-row" });
       row.createSpan({ text: file.basename, cls: "cst-app-row-title" });
       row.createSpan({ text: c.surgeon, cls: "cst-muted" });
-      row.onclick = () => this.plugin.navigateFromUI(`Open ${file.basename}`, () => this.plugin.openFile(file));
+      row.onclick = () => this.plugin.navigateFromUI(`Open ${file.basename}`, () => this.plugin.openCaseEntry(entry));
     }
   }
   async renderSurgeon(el, specialty, surgeon) {
     const d = await this.plugin.getSurgeonData(specialty, surgeon, { createIfMissing: false });
     const available = !!d?.cst_id && !d?.unavailable;
     el.dataset.profileAvailable = String(available);
-    const cases = (await this.plugin.caseEntries()).filter((entry) => entry.usable && entry.context.specialty === specialty && entry.context.surgeon === surgeon).map((entry) => entry.file).sort((a, b) => compareCSTNames(a.basename, b.basename));
+    const cases = (await (this.plugin.recentCaseEntries?.() ?? this.plugin.caseEntries())).filter((entry) => entry.usable && entry.context.specialty === specialty && entry.context.surgeon === surgeon);
     const nav = el.createDiv({ cls: "cst-surgeon-nav" });
-    const back = nav.createEl("button", { text: `← ${specialty}` });
-    back.onclick = () => this.navigateSpecialty(specialty);
+    const results = this.searchReturn;
+    const back = nav.createEl("button", { text: results ? "← Back to results" : `← ${this.plugin.specialtyLabel?.(specialty) ?? specialty}` });
+    back.onclick = results ? () => this.plugin.navigateFromUI("Back to results", () => {
+      if (this.searchReturn === results && this.renderedRouteKey === this.routeKey()) {
+        return this.requestRoute(results.route, { position: results });
+      }
+    }) : () => this.navigateSpecialty(specialty);
     const graph = nav.createEl("button", { text: "Open surgeon profile" });
     graph.onclick = () => this.plugin.navigateFromUI(`Open ${surgeon} profile`, () => this.plugin.openPath(this.plugin.surgeonGraphPath(specialty, surgeon)));
     graph.disabled = !available;
@@ -17817,198 +19823,148 @@ var CSTSidebarView = class extends ItemView {
       text: available ? `${formatGloves(d.gloves || "Unknown")} · ${d.gown || "Unknown"}` : "Profile unavailable · Sync pending",
       cls: available ? "cst-profile-title" : "cst-warning"
     });
-    if (!available) {
+    if (available) this.plugin.renderPAHeader?.(card, d.cst_id);
+    else {
       card.createEl("p", {
         text: "The surgeon registry record is not available on this device. Profile and case-creation actions are paused; no case notes were changed.",
         cls: "cst-warning"
       });
     }
-    const actions = card.createDiv({ cls: "cst-actions" });
-    const add = actions.createEl("button", { text: `+ New ${surgeon} Case`, cls: "mod-cta" });
-    add.onclick = () => this.plugin.openNewCase(specialty, surgeon);
-    add.disabled = !available;
-    if (!available) add.setAttribute("title", "Wait for the surgeon registry record to sync.");
     el.createEl("h3", { text: `Cases · ${cases.length}` });
     const list = el.createDiv({ cls: "cst-app-list" });
     if (!cases.length) list.createEl("p", { text: "No cases for this surgeon yet.", cls: "cst-muted" });
-    for (const file of cases) {
-      const wrap = list.createDiv({ cls: "cst-app-case-wrap" });
-      const row = wrap.createEl("button", { cls: "cst-app-row" });
+    for (const entry of cases) {
+      const { file } = entry;
+      const row = list.createEl("button", { cls: "cst-app-row" });
       row.createSpan({ text: file.basename, cls: "cst-app-row-title" });
-      row.createSpan({ text: specialty, cls: "cst-muted" });
-      row.onclick = () => this.plugin.navigateFromUI(`Open ${file.basename}`, () => this.plugin.openFile(file));
-      const remove = wrap.createEl("button", { text: "×", cls: "cst-case-delete" });
-      remove.setAttribute("aria-label", `Delete ${file.basename}`);
-      remove.onclick = async (event) => {
-        event.stopPropagation();
-        remove.disabled = true;
-        try {
-          const deleted = await this.plugin.deleteCase(file);
-          if (deleted) await this.requestRoute({ specialty, surgeon, query: "" });
-        } catch (error) {
-          new Notice(error.message || String(error));
-        } finally {
-          if (remove.isConnected) remove.disabled = false;
-        }
-      };
+      row.onclick = () => this.plugin.navigateFromUI(`Open ${file.basename}`, () => this.plugin.openCaseEntry(entry));
     }
   }
   async renderSearch(el, q) {
     el.createEl("h3", { text: "Search" });
     const list = el.createDiv({ cls: "cst-app-list" });
-    const registryState = await this.plugin.readSurgeonRegistry({ create: false });
-    const caseEntries = await this.plugin.caseEntries();
-    let shown = 0;
-    for (const specialty of this.plugin.getSpecialties()) {
-      for (const surgeon of this.plugin.getSurgeons(specialty)) {
-        if (!surgeon.toLowerCase().includes(q)) continue;
+    const entries = await this.plugin.caseEntries(null, { directory: true });
+    const people = this.plugin.getSpecialties().flatMap((specialty) => this.plugin.getSurgeons(specialty).map((surgeon) => ({ specialty, surgeon })));
+    const results = searchCases(entries, people, q);
+    let registryState;
+    for (const { entry, person } of results) {
+      const { specialty, surgeon } = person || entry.context;
+      const label = this.plugin.specialtyLabel?.(specialty) ?? specialty;
+      const row = list.createEl("button", { cls: "cst-app-row" });
+      if (person) {
+        registryState || (registryState = await this.plugin.readSurgeonRegistry({ create: false }));
         const d = this.plugin.surgeonDataFromRegistry(registryState.registry, specialty, surgeon, registryState.file) || await this.plugin.getSurgeonData(specialty, surgeon, { createIfMissing: false });
         const available = !!d?.cst_id && !d?.unavailable;
-        const row = list.createEl("button", { cls: "cst-app-row" });
         row.createSpan({ text: surgeon, cls: "cst-app-row-title" });
         row.createSpan({
-          text: available ? `${specialty} · ${formatGloves(d.gloves || "Unknown")} · ${d.gown || "Unknown"}` : `${specialty} · profile unavailable · Sync pending`,
+          text: available ? `${label} · ${formatGloves(d.gloves || "Unknown")} · ${d.gown || "Unknown"}` : `${label} · profile unavailable · Sync pending`,
           cls: available ? "cst-muted" : "cst-warning"
         });
         row.onclick = () => this.navigateSurgeon(specialty, surgeon);
-        if (++shown >= 40) break;
-      }
-      if (shown >= 40) break;
-    }
-    if (shown < 40) {
-      for (const entry of caseEntries) {
-        const { file, context: c } = entry;
-        const hay = `${file.basename} ${c.surgeon} ${c.specialty} ${entry.storedSurgeon} ${entry.storedSpecialty}`.toLowerCase();
-        if (!hay.includes(q)) continue;
-        const row = list.createEl("button", { cls: "cst-app-row" });
+      } else {
+        const { file } = entry;
         row.createSpan({ text: file.basename, cls: "cst-app-row-title" });
         row.createSpan({
-          text: entry.usable ? `${c.specialty} · ${c.surgeon}` : `Pending review · path ${c.specialty} / ${c.surgeon}`,
+          text: entry.usable ? `${label} · ${surgeon}` : `Pending review · path ${label} / ${surgeon}`,
           cls: entry.usable ? "cst-muted" : "cst-warning"
         });
-        row.onclick = () => this.plugin.navigateFromUI(`Open ${file.basename}`, () => this.plugin.openFile(file));
-        if (++shown >= 40) break;
+        row.onclick = () => this.plugin.navigateFromUI(`Open ${file.basename}`, () => this.plugin.openCaseEntry(entry));
       }
     }
-    if (!shown) list.createEl("p", { text: "No matching surgeons or cases.", cls: "cst-muted" });
+    if (!results.length) list.createEl("p", { text: "No matching surgeons or cases.", cls: "cst-muted" });
   }
 };
 var SetupModal = class extends Modal {
-  constructor(plugin, manual = false) {
+  constructor(plugin) {
     super(plugin.app);
     this.plugin = plugin;
-    this.manual = manual;
-    this.syncVerified = false;
-    this.registryMismatch = null;
-    this.missingSessionPaths = [];
     this.running = false;
-    this.closedWhileRunning = false;
+    this.syncVerified = false;
   }
   onOpen() {
     this.render();
   }
-  render() {
-    const { contentEl } = this;
+  async verify() {
+    const ready = await this.plugin.quickStructureCheck({
+      allowRegistryMismatch: true,
+      allowMissingSessionPaths: true,
+      allowMissingRegistryForMigration: true
+    });
+    if (!ready) throw new Error("The vault is not ready. Wait for Sync to finish, then verify again.");
+    this.registryMismatch = this.plugin.lastStructureCheckRegistryMismatch;
+    this.missingSessionPaths = [...this.plugin.lastStructureCheckMissingSessionPaths || []];
+    this.syncVerified = true;
+  }
+  render(error = "") {
+    const { contentEl, plugin } = this;
+    this.existing || (this.existing = plugin.settings.initialized || plugin.detectExistingCSTArtifacts().exists);
+    const existing = this.existing;
+    const contentRoot = plugin.contentRoot, backendRoot = plugin.settings.backendRoot;
+    const check = existing && !this.syncVerified;
+    const retire = this.syncVerified && this.missingSessionPaths.length > 0;
     contentEl.empty();
-    contentEl.createEl("h2", { text: "CST Notes Setup" });
-    contentEl.createEl("p", { text: `Content: ${this.plugin.contentRoot}` });
-    contentEl.createEl("p", { text: `Backend: ${this.plugin.settings.backendRoot}` });
-    contentEl.createEl("p", { text: "Set up your CST Notes workspace with editable templates and navigation. New users also receive an example case and surgeon to practice with. Existing case content is preserved when repairing a workspace." });
-    const existing = this.plugin.detectExistingCSTArtifacts();
-    const actions = contentEl.createDiv({ cls: "cst-actions" });
-    if ((this.plugin.settings.initialized || existing.exists) && !this.syncVerified) {
-      contentEl.createEl("p", { text: "Existing CST files were detected. To prevent a partially synced iPhone, iPad, Mac, or PC from scaffolding over the vault, repair is locked until the read-only Sync check passes.", cls: "cst-warning" });
-      const verify = actions.createEl("button", { text: "Verify Complete Vault", cls: "mod-cta" });
-      verify.onclick = async () => {
-        if (this.running) return;
-        this.running = true;
-        verify.disabled = true;
-        verify.setText("Checking…");
-        try {
-          if (!await this.plugin.quickStructureCheck({ allowRegistryMismatch: true, allowMissingSessionPaths: true, allowMissingRegistryForMigration: true })) throw new Error("The vault is not ready. Wait for Sync and try again.");
-          this.registryMismatch = this.plugin.lastStructureCheckRegistryMismatch;
-          this.missingSessionPaths = [...this.plugin.lastStructureCheckMissingSessionPaths || []];
-          this.syncVerified = true;
-          this.running = false;
-          this.render();
-        } catch (e) {
-          this.running = false;
-          new Notice(e.message || String(e));
-          if (verify.isConnected) {
-            verify.disabled = false;
-            verify.setText("Verify Complete Vault");
-          }
-        }
-      };
-      const cancel2 = actions.createEl("button", { text: "Cancel" });
-      cancel2.onclick = () => this.close();
-      return;
+    contentEl.classList.toggle("cst-setup-guide", !existing);
+    if (!existing) {
+      cstBrand(contentEl, "cst-setup-brand");
+      contentEl.createEl("h2", { text: "Set up your workspace" });
+      contentEl.createEl("p", { cls: "cst-setup-intro", text: "Create specialty folders, editable templates and a practice case in this vault." });
+      contentEl.createEl("p", { cls: "cst-setup-next", text: "After setup, open General → Dr. Example to explore the practice case. The checklist on Home guides you through the rest." });
+    } else {
+      contentEl.createEl("h2", { text: "CST Notes Setup" });
+      contentEl.createEl("p", check ? { text: "Wait for Sync to finish on this device. Verify the existing workspace before repair. This check only reads your files.", cls: "cst-warning" } : { text: retire || this.registryMismatch ? "Review the differences below before continuing." : "The workspace check passed. Repair rebuilds missing CST Notes files and preserves existing case content." });
     }
+    const storage = contentEl.createEl("details", { cls: "cst-setup-storage" });
+    storage.createEl("summary", { text: "Storage folders" });
+    storage.createEl("p", { text: "Cases • " + plugin.contentRoot });
+    storage.createEl("p", { text: "Templates and app data • " + plugin.settings.backendRoot });
+    if (!existing) storage.createEl("p", { text: "To change folders, cancel and open Settings → CST Notes → Choose storage folders." });
     if (this.syncVerified && this.registryMismatch) {
       const folderCount = this.registryMismatch.missingFolders.length;
       const recordCount = this.registryMismatch.missingRecords.length;
-      contentEl.createEl("p", { text: `Read-only verification found ${folderCount} registry entr${folderCount === 1 ? "y" : "ies"} without a folder and ${recordCount} surgeon folder${recordCount === 1 ? "" : "s"} without a registry record. Continue only after Sync is complete. Repair recreates the missing side non-destructively; it does not delete cases or registry data.`, cls: "cst-warning" });
+      contentEl.createEl("p", { text: `Read-only verification found ${folderCount} registry entr${folderCount === 1 ? "y" : "ies"} without a folder and ${recordCount} surgeon folder${recordCount === 1 ? "" : "s"} without a registry record. Continue only after Sync is complete. Repair recreates the missing side and preserves cases and registry data.`, cls: "cst-warning" });
     }
-    if (this.syncVerified && this.missingSessionPaths.length) {
-      contentEl.createEl("p", { text: `The migration session still references ${this.missingSessionPaths.length} case${this.missingSessionPaths.length === 1 ? "" : "s"} that are absent from this device. If Sync is still running, cancel and wait. If you have confirmed these cases were permanently deleted, retire only their active migration entries below. The session is snapshotted first; case backups and audit logs are retained.`, cls: "cst-warning" });
+    if (retire) {
+      contentEl.createEl("p", { text: `The migration session still references ${this.missingSessionPaths.length} case${this.missingSessionPaths.length === 1 ? "" : "s"} missing from this device. If Sync is still running, cancel and wait. Only retire entries for cases you have confirmed were permanently deleted. A snapshot saves the session first. Case backups and audit logs are retained.`, cls: "cst-warning" });
       const list = contentEl.createEl("ul", { cls: "cst-compact-list" });
-      for (const path of this.missingSessionPaths.slice(0, 8)) list.createEl("li", { text: path });
-      if (this.missingSessionPaths.length > 8) list.createEl("li", { text: `…and ${this.missingSessionPaths.length - 8} more` });
-      const retire = actions.createEl("button", { text: "Retire Confirmed-Missing Entries", cls: "mod-warning" });
-      const cancel2 = actions.createEl("button", { text: "Cancel" });
-      cancel2.onclick = () => this.close();
-      retire.onclick = async () => {
-        if (this.running) return;
-        this.running = true;
-        retire.disabled = true;
-        cancel2.disabled = true;
-        retire.setText("Snapshotting & retiring…");
-        try {
-          const result = await this.plugin.retireConfirmedMissingMigrationPaths(this.missingSessionPaths);
-          if (!await this.plugin.quickStructureCheck({ allowRegistryMismatch: true, allowMissingSessionPaths: true, allowMissingRegistryForMigration: true })) throw new Error("The vault changed during recovery. Wait for Sync and verify again.");
-          this.registryMismatch = this.plugin.lastStructureCheckRegistryMismatch;
-          this.missingSessionPaths = [...this.plugin.lastStructureCheckMissingSessionPaths || []];
-          this.running = false;
-          new Notice(result.retired ? `Retired ${result.retired} missing migration entr${result.retired === 1 ? "y" : "ies"}. Session backup: ${result.backupRoot}.` : "No entries were retired; the referenced cases are available again.");
-          this.render();
-        } catch (e) {
-          this.running = false;
-          new Notice(e.message || String(e));
-          if (retire.isConnected) {
-            retire.disabled = false;
-            cancel2.disabled = false;
-            retire.setText("Retire Confirmed-Missing Entries");
-          }
-        }
-      };
-      return;
+      for (const path of this.missingSessionPaths) list.createEl("li", { text: path });
     }
-    const b = actions.createEl("button", { text: existing.exists || this.manual ? "Initialize / Repair" : "Initialize CST Notes" });
-    b.addClass("mod-cta");
+    if (error) contentEl.createEl("p", { text: error, cls: "cst-warning", attr: { role: "alert" } });
+    const actions = contentEl.createDiv({ cls: "cst-actions" });
+    const label = check ? "Verify Complete Vault" : retire ? "Retire Confirmed-Missing Entries" : existing ? "Initialize / Repair" : "Initialize CST Notes";
+    const primary = actions.createEl("button", { text: label, cls: retire ? "mod-warning" : "mod-cta" });
+    this.primary = primary;
     const cancel = actions.createEl("button", { text: "Cancel" });
-    cancel.onclick = () => this.close();
-    b.onclick = async () => {
-      if (this.running) return;
+    cancel.onclick = () => {
+      if (primary === this.primary) this.close();
+    };
+    primary.onclick = async () => {
+      if (this.running || plugin.unloading || this.primary !== primary) return;
+      if (plugin.contentRoot !== contentRoot || plugin.settings.backendRoot !== backendRoot) {
+        this.syncVerified = false;
+        return this.render("Storage folders changed. Review the current folders before continuing.");
+      }
       this.running = true;
-      b.disabled = true;
-      cancel.disabled = true;
-      b.setText("Working…");
+      primary.disabled = cancel.disabled = true;
+      primary.setText(check ? "Checking…" : retire ? "Snapshotting and retiring…" : existing ? "Repairing…" : "Setting up…");
       try {
-        await this.plugin.initializeSystem({ existingVaultConfirmed: this.syncVerified });
-      } catch (e) {
-        console.error(e);
-        this.running = false;
-        new Notice(`CST setup failed: ${e.message || e}`);
-        if (b.isConnected) {
-          b.disabled = false;
-          cancel.disabled = false;
-          b.setText("Try again");
+        if (retire) {
+          const result = await plugin.retireConfirmedMissingMigrationPaths(this.missingSessionPaths);
+          new Notice(result.retired ? `Retired ${result.retired} missing migration entr${result.retired === 1 ? "y" : "ies"}. Session backup: ${result.backupRoot}.` : "No entries were retired. The referenced cases are available again.");
         }
+        if (check || retire) await this.verify();
+        else await plugin.initializeSystem({ existingVaultConfirmed: this.syncVerified });
+      } catch (failure) {
+        this.running = false;
+        if (plugin.unloading) return this.close();
+        this.syncVerified = false;
+        this.render(failure.message || String(failure));
         return;
       }
       this.running = false;
-      new Notice("CST Notes initialized.");
+      if (plugin.unloading) return this.close();
+      if (check || retire) return this.render();
       this.close();
+      new Notice("CST Notes initialized.");
       try {
         await this.plugin.activateSidebar({ specialty: "", surgeon: "", query: "" });
         this.plugin.refreshOnboarding();
@@ -18026,6 +19982,8 @@ var SetupModal = class extends Modal {
     super.close();
   }
   onClose() {
+    this.primary = null;
+    if (this.plugin.setupModal === this) this.plugin.setupModal = null;
     this.contentEl.empty();
   }
 };
@@ -18061,14 +20019,13 @@ var NewSurgeonModal = class extends Modal {
     const grid = el.createDiv({ cls: "cst-modal-grid" });
     grid.createEl("label", { text: "Specialty" });
     const spec = makeSelect(grid, "Specialty");
-    for (const s of specs) addOption(spec, s);
+    for (const s of specs) addOption(spec, s, this.plugin.specialtyLabel?.(s) ?? s);
     spec.value = this.specialty;
     spec.onchange = () => this.specialty = spec.value;
     grid.createEl("label", { text: "Name" });
     const name = makeInput(grid, { placeholder: "Surgeon name" });
     grid.createEl("label", { text: "Gloves" });
     const gloves = makeInput(grid, { placeholder: glove_settings_exports.gloveHelpText(this.plugin.settings).example });
-    gloves.onkeydown = exitSingleLineOnEnter;
     addGloveHelp(grid, this.plugin.settings);
     grid.createEl("label", { text: "Gown" });
     const gown = makeSelect(grid, "Gown");
@@ -18076,7 +20033,7 @@ var NewSurgeonModal = class extends Modal {
     gown.value = this.plugin.settings.defaultGown;
     grid.createEl("label", { text: "Music preferences" });
     const music = makeInput(grid, { placeholder: "Optional" });
-    music.onkeydown = exitSingleLineOnEnter;
+    music.setAttribute("aria-label", "Music preferences");
     const preview = el.createDiv({ cls: "cst-preview" });
     const update = () => {
       try {
@@ -18123,6 +20080,7 @@ var NewCaseModal = class extends Modal {
   constructor(plugin, opts = {}) {
     super(plugin.app);
     this.plugin = plugin;
+    this.guided = !!opts.guided;
     this.specialty = opts.presetSpecialty || "";
     this.surgeon = opts.presetSurgeon || "";
     this.title = "";
@@ -18137,6 +20095,7 @@ var NewCaseModal = class extends Modal {
     const el = this.contentEl;
     el.empty();
     el.createEl("h2", { text: "New Case" });
+    if (this.guided) el.createEl("p", { text: "Use a made-up name for practice. After you choose Create, add one line to the note.", cls: "cst-tour-tip" });
     const specs = this.plugin.getSpecialties();
     if (!this.specialty || !specs.includes(this.specialty)) this.specialty = specs[0] || "";
     const surgeons = this.plugin.getSurgeons(this.specialty);
@@ -18144,7 +20103,7 @@ var NewCaseModal = class extends Modal {
     const grid = el.createDiv({ cls: "cst-modal-grid" });
     grid.createEl("label", { text: "Specialty" });
     const spec = makeSelect(grid, "Specialty");
-    for (const s of specs) addOption(spec, s);
+    for (const s of specs) addOption(spec, s, this.plugin.specialtyLabel?.(s) ?? s);
     spec.value = this.specialty;
     spec.onchange = () => {
       this.specialty = spec.value;
@@ -18171,7 +20130,7 @@ var NewCaseModal = class extends Modal {
       queuePreview();
     };
     grid.createEl("label", { text: "Case" });
-    const title = blurOnEnter(makeInput(grid, { value: this.title, placeholder: "Case name" }));
+    const title = makeInput(grid, { value: this.title, placeholder: "Case name" });
     title.oninput = () => {
       this.title = title.value;
       queuePreview();
@@ -18196,9 +20155,9 @@ var NewCaseModal = class extends Modal {
       const titleText = this.title;
       const variantName = this.variant;
       const n = safeFileName(titleText || "Case name");
-      const header2 = surgeonName ? await this.plugin.getSurgeonData(specialty, surgeonName, { createIfMissing: false }) : null;
+      const header3 = surgeonName ? await this.plugin.getSurgeonData(specialty, surgeonName, { createIfMissing: false }) : null;
       if (nonce !== this.previewNonce || preview.isConnected === false) return;
-      const h = header2 ? `${surgeonName} · ${formatGloves(header2.gloves)} · ${header2.gown}` : "Select a surgeon";
+      const h = header3 ? `${surgeonName} · ${formatGloves(header3.gloves)} · ${header3.gown}` : "Select a surgeon";
       const template = specialty.toLowerCase() === "spine" ? `Spine / ${variantName}` : specialty;
       preview.setText(`${h}
 Template: ${template}
@@ -18223,7 +20182,7 @@ ${error.message || error}`);
       try {
         if (!this.surgeon) throw new Error("Select or create a surgeon.");
         if (!this.title.trim()) throw new Error("Enter a case name.");
-        await this.plugin.createCase({ specialty: this.specialty, surgeon: this.surgeon, title: this.title, variant: this.variant });
+        await this.plugin.createCase({ specialty: this.specialty, surgeon: this.surgeon, title: this.title, variant: this.variant, ...this.guided ? { guided: true } : {} });
         this.close();
       } catch (e) {
         new Notice(e.message || String(e));
@@ -18258,7 +20217,7 @@ var QuickCaseModal = class extends Modal {
     const choices = [];
     for (const specialty of this.plugin.getSpecialties()) {
       for (const surgeon of this.plugin.getSurgeons(specialty)) {
-        choices.push({ specialty, surgeon, label: `${specialty} — ${surgeon}` });
+        choices.push({ specialty, surgeon, label: `${this.plugin.specialtyLabel?.(specialty) ?? specialty} — ${surgeon}` });
       }
     }
     if (!choices.length) {
@@ -18292,7 +20251,7 @@ var QuickCaseModal = class extends Modal {
       };
     }
     grid.createEl("label", { text: "Case" });
-    const title = blurOnEnter(makeInput(grid, { placeholder: "Case name", value: this.title }));
+    const title = makeInput(grid, { placeholder: "Case name", value: this.title });
     title.oninput = () => this.title = title.value;
     const preview = el.createDiv({ cls: "cst-preview" });
     const previewNonce = ++this.previewNonce;
@@ -18376,7 +20335,7 @@ var SurgeonActionModal = class extends Modal {
   }
   choices() {
     const out = [];
-    for (const specialty of this.plugin.getSpecialties()) for (const surgeon of this.plugin.getSurgeons(specialty)) out.push({ specialty, surgeon, label: `${specialty} — ${surgeon}` });
+    for (const specialty of this.plugin.getSpecialties()) for (const surgeon of this.plugin.getSurgeons(specialty)) out.push({ specialty, surgeon, label: `${this.plugin.specialtyLabel?.(specialty) ?? specialty} — ${surgeon}` });
     return out;
   }
   onOpen() {
@@ -18401,7 +20360,7 @@ var SurgeonActionModal = class extends Modal {
     } else if (this.mode === "move") {
       grid.createEl("label", { text: "Destination specialty" });
       dest = makeSelect(grid, "Destination specialty");
-      this.plugin.getSpecialties().forEach((s) => addOption(dest, s));
+      this.plugin.getSpecialties().forEach((s) => addOption(dest, s, this.plugin.specialtyLabel?.(s) ?? s));
     } else {
       grid.createEl("label", { text: "Target surgeon" });
       target = makeSelect(grid, "Target surgeon");
@@ -18517,21 +20476,43 @@ var ImportSectionModal = class extends Modal {
       el.createEl("p", { text: "No other verified CST case is available as a source.", cls: "cst-muted" });
       return;
     }
-    const headings = ["Case", "Position", "Tips", "Drape", "Mayo", "Basin", "Back Table", "Trays", "Sutures", "Dressing", "Mayo Flow", "Dressings", "Notes"];
     const grid = el.createDiv({ cls: "cst-modal-grid" });
     grid.createEl("label", { text: "Source case" });
     const src = makeSelect(grid, "Source case");
-    files.forEach((f, i) => addOption(src, String(i), f.path.replace(this.plugin.contentRoot + "/", "")));
+    files.forEach((file, i) => {
+      const path = file.path.replace(this.plugin.contentRoot + "/", "");
+      addOption(src, String(i), path.replace(/^(?:GU|Urology)(?=\/)/i, (name) => this.plugin.specialtyLabel(name)));
+    });
     grid.createEl("label", { text: "Section" });
     const sec = makeSelect(grid, "Section");
-    headings.forEach((h) => addOption(sec, h));
-    sec.value = this.heading;
     const b = el.createEl("button", { text: "Preview / Insert" });
     b.addClass("mod-cta");
+    let revision = 0;
+    src.onchange = async () => {
+      const current = ++revision, file = files[Number(src.value)];
+      const previous = sec.value;
+      sec.empty();
+      sec.disabled = b.disabled = true;
+      if (!file) return;
+      try {
+        const text2 = await this.plugin.app.vault.cachedRead(file);
+        if (current !== revision || !sec.isConnected) return;
+        const choices = importChoices(text2, this.plugin.importSectionRanges(text2));
+        if (!choices.length) {
+          addOption(sec, "", "No sections found");
+          return;
+        }
+        for (const label of choices) addOption(sec, label);
+        sec.value = choices.includes(previous) ? previous : choices.includes(this.heading) ? this.heading : choices[0];
+        sec.disabled = b.disabled = false;
+      } catch {
+        if (current === revision && sec.isConnected) new Notice("Could not check the source sections. Try again after Sync.");
+      }
+    };
     b.onclick = async () => {
       if (this.submitting) return;
       this.submitting = true;
-      b.disabled = true;
+      b.disabled = src.disabled = sec.disabled = true;
       b.setText("Loading…");
       try {
         const f = files[Number(src.value)];
@@ -18540,6 +20521,7 @@ var ImportSectionModal = class extends Modal {
         if (!source?.usable) throw new Error("The source case changed or moved during preview. Review it after Sync.");
         const text2 = await this.plugin.app.vault.read(f);
         const body = this.plugin.extractSection(text2, sec.value);
+        if (!b.isConnected) return;
         if (!body) {
           new Notice(`No content found under "${sec.value}" in source case.`);
           return;
@@ -18550,23 +20532,24 @@ var ImportSectionModal = class extends Modal {
       } finally {
         this.submitting = false;
         if (b.isConnected) {
-          b.disabled = false;
+          b.disabled = src.disabled = sec.disabled = false;
           b.setText("Preview / Insert");
         }
       }
     };
+    await src.onchange();
   }
   onClose() {
     this.contentEl.empty();
   }
 };
 var SectionPreviewModal = class extends Modal {
-  constructor(plugin, editor, expectedText, heading, body, source, onDone) {
+  constructor(plugin, editor, expectedText, heading2, body, source, onDone) {
     super(plugin.app);
     this.plugin = plugin;
     this.editor = editor;
     this.expectedText = expectedText;
-    this.heading = heading;
+    this.heading = heading2;
     this.body = body;
     this.source = source;
     this.onDone = onDone;
@@ -18620,6 +20603,7 @@ var DiagnosticModal = class extends Modal {
     el.createEl("p", { text: this.diagnostic.summary || "The action failed.", cls: "cst-warning" });
     el.createEl("p", { text: `Diagnostic: ${this.diagnostic.id}`, cls: "cst-muted" });
     const ta = el.createEl("textarea", { cls: "cst-diagnostic-text" });
+    bindFieldExit(ta);
     ta.value = this.diagnostic.text || "";
     ta.setAttribute("readonly", "");
     const actions = el.createDiv({ cls: "cst-actions" });
@@ -19109,16 +21093,44 @@ var LegacyTemplateMigrationModal = class extends Modal {
     this.captureInputs();
     const w = this.current.working;
     const destination = Object.prototype.hasOwnProperty.call(w, "destination") ? String(w.destination ?? "") : String(w.baseDestination ?? "");
-    const title = this.plugin.parseLegacyMigrationBlocks(destination, latest.body).title || this.current.file.basename;
-    let next = this.plugin.migrationBaseDestination(title, latest.body);
-    const parsed = this.plugin.parseLegacyMigrationBlocks(destination, latest.body);
-    const headings = this.plugin.migrationTemplateHeadings(latest.body);
-    for (const block of parsed.blocks) {
-      const clean = this.plugin.extractMigrationSectionBody(block, block.suggested).replace(/<!--[\s\S]*?-->/g, "").trim();
-      if (!clean) continue;
-      const target = headings.find((h) => h.canonical.toLowerCase() === block.canonical.toLowerCase());
-      if (target) next = this.plugin.insertMigrationSection(next, target.label, clean);
+    const draft = this.plugin.stripFrontmatter(destination).replace(/\r\n?/g, "\n");
+    const titleLine = /^[ \t]{0,3}# +(.+)$/m.exec(draft);
+    const title = titleLine?.[1].trim() || this.current.file.basename;
+    const body = (titleLine ? draft.replace(titleLine[0], "") : draft).replace(CASE_HEADER_BLOCK, "");
+    const sections3 = (text2, fromDraft = false) => {
+      let section = { heading: "", key: "", lines: [] }, fence = "", comment = false;
+      const result = [section];
+      for (const line of text2.split(/\r?\n/)) {
+        const token = /^ {0,3}(\x60{3,}|~{3,})/.exec(line)?.[1];
+        if (fence) {
+          if (token?.startsWith(fence) && line.trim() === token) fence = "";
+        } else if (comment) {
+          if (line.includes("-->")) comment = false;
+        } else if (token) fence = token;
+        else if (line.includes("<!--") && !line.includes("-->")) comment = true;
+        else {
+          if (fromDraft && section.key === "case" && /^<!-- (?:Default|Ortho|General|GU|GYN|ENT|Vascular|Plastics|Spine (?:Cervical|Lumbar|Thoracic)) case-specific overview -->$/.test(line)) continue;
+          const heading2 = /^ {0,3}#{2,6}[ \t]+(.+)$/.exec(line);
+          if (heading2) {
+            section = { heading: line, key: this.plugin.canonicalCaseHeading(heading2[1]).toLowerCase(), lines: [] };
+            result.push(section);
+            continue;
+          }
+        }
+        section.lines.push(line);
+      }
+      return result.map(({ heading: heading2, key: key5, lines }) => ({ heading: heading2, key: key5, content: lines.join("\n").replace(/^\n+|\n+$/g, "") }));
+    };
+    const merged = sections3(latest.body);
+    for (const block of sections3(body, true)) {
+      if (!block.content.trim()) continue;
+      const target = merged.find((item) => item.key === block.key);
+      if (!target) merged.push(block);
+      else if (!target.content || block.content === target.content || block.content.startsWith(target.content + "\n")) {
+        target.content = block.content;
+      } else target.content += "\n\n" + block.content;
     }
+    const next = this.plugin.migrationBaseDestination(title, merged.flatMap((item) => [item.heading, item.content]).filter(Boolean).join("\n\n"));
     w.baseDestination = this.plugin.migrationBaseDestination(title, latest.body);
     w.destination = next;
     w.templatePath = latest.path;
@@ -19144,7 +21156,7 @@ var LegacyTemplateMigrationModal = class extends Modal {
     const filters = top.createDiv({ cls: "cst-migration-filters" });
     const spec = makeSelect(filters, "Filter by specialty");
     addOption(spec, "All", "All specialties");
-    this.plugin.getSpecialties().forEach((x) => addOption(spec, x));
+    this.plugin.getSpecialties().forEach((x) => addOption(spec, x, this.plugin.specialtyLabel?.(x) ?? x));
     spec.value = this.filterSpecialty;
     spec.onchange = () => {
       void this.runMigrationAction("Filter specialties", async () => {
@@ -19288,21 +21300,21 @@ var LegacyTemplateMigrationModal = class extends Modal {
         new Notice(`Could not open the template editor: ${error.message || error}`);
       }
     };
-    const compare = toolbar.createEl("button", { text: `Compare: ${this.compareMode ? "ON" : "OFF"}` });
-    compare.setAttribute("aria-pressed", String(!!this.compareMode));
-    this.bindMigrationAction(compare, "Toggle comparison mode", async () => {
+    const compare2 = toolbar.createEl("button", { text: `Compare: ${this.compareMode ? "ON" : "OFF"}` });
+    compare2.setAttribute("aria-pressed", String(!!this.compareMode));
+    this.bindMigrationAction(compare2, "Toggle comparison mode", async () => {
       this.compareMode = !this.compareMode;
       await this.render();
     }, { nonce });
     if (context.specialty.toLowerCase() === "spine") {
-      const spine = makeSelect(toolbar, "Choose Spine template");
-      addOption(spine, "", "Choose Spine template…");
-      ["Cervical", "Lumbar", "Thoracic"].forEach((v) => addOption(spine, v));
-      spine.value = working.variant || "";
-      spine.onchange = () => {
+      const spine3 = makeSelect(toolbar, "Choose Spine template");
+      addOption(spine3, "", "Choose Spine template…");
+      ["Cervical", "Lumbar", "Thoracic"].forEach((v) => addOption(spine3, v));
+      spine3.value = working.variant || "";
+      spine3.onchange = () => {
         void this.runMigrationAction("Change Spine template", async () => {
           this.captureInputs();
-          working.variant = spine.value;
+          working.variant = spine3.value;
           working.destination = "";
           working.baseDestination = "";
           working.templateVersion = "";
@@ -19384,6 +21396,7 @@ var LegacyTemplateMigrationModal = class extends Modal {
     sourceStatus.setAttribute("role", "status");
     sourceStatus.setAttribute("aria-live", "polite");
     const sourceEditor = sourcePane.createEl("textarea", { cls: "cst-migration-editor cst-source-editor" });
+    bindFieldExit(sourceEditor);
     this.sourceEditor = sourceEditor;
     sourceEditor.setAttribute("aria-labelledby", sourceHeading.id);
     sourceEditor.setAttribute("aria-describedby", sourceStatus.id);
@@ -19407,7 +21420,6 @@ var LegacyTemplateMigrationModal = class extends Modal {
     const surgeonControls = destPane.createDiv({ cls: "cst-migration-surgeon-controls" });
     surgeonControls.createEl("label", { text: "MD Gloves" });
     const gloveInput = makeInput(surgeonControls, { value: working.pendingGloves ?? "", placeholder: glove_settings_exports.gloveHelpText(this.plugin.settings).example });
-    gloveInput.onkeydown = exitSingleLineOnEnter;
     this.gloveInput = gloveInput;
     const gloveHint = surgeonControls.createEl("div", { text: "Migration-only control. On successful Save & Next this updates the surgeon record; it is never written as static text into the case.", cls: "cst-muted" });
     gloveHint.id = `${this.accessibilityId}-glove-hint`;
@@ -19417,14 +21429,14 @@ var LegacyTemplateMigrationModal = class extends Modal {
     gloveError.setAttribute("aria-live", "assertive");
     gloveInput.setAttribute("aria-describedby", `${gloveHint.id} ${gloveError.id}`);
     const preview = destPane.createEl("div", { text: `${context.surgeon} · ${working.pendingGloves ?? "Unknown"} · ${sd.gown || "Unknown"}`, cls: "cst-migration-surgeon-header" });
-    const updateGlovePreview = (normalize = false, userInitiated = false) => {
+    const updateGlovePreview = (normalize2 = false, userInitiated = false) => {
       const raw = gloveInput.value;
       working.pendingGloves = raw;
       if (userInitiated) working.pendingGlovesTouched = true;
       try {
         const canon = normalizeGloves2(raw, this.plugin.settings);
         gloveError.setText("");
-        if (normalize) {
+        if (normalize2) {
           gloveInput.value = canon;
           working.pendingGloves = canon;
         }
@@ -19444,10 +21456,10 @@ var LegacyTemplateMigrationModal = class extends Modal {
     };
     updateGlovePreview(false, false);
     if (working.gloveConflict && working.legacyMdGloves) {
-      const conflict3 = destPane.createDiv({ cls: "cst-glove-conflict" });
-      conflict3.createEl("strong", { text: "Legacy MD glove conflict" });
-      conflict3.createEl("div", { text: `Current surgeon: ${formatGloves(sd.gloves || "Unknown")} · Legacy MD: ${formatGloves(working.legacyMdGloves)}`, cls: "cst-muted" });
-      const buttons = conflict3.createDiv({ cls: "cst-actions" });
+      const conflict4 = destPane.createDiv({ cls: "cst-glove-conflict" });
+      conflict4.createEl("strong", { text: "Legacy MD glove conflict" });
+      conflict4.createEl("div", { text: `Current surgeon: ${formatGloves(sd.gloves || "Unknown")} · Legacy MD: ${formatGloves(working.legacyMdGloves)}`, cls: "cst-muted" });
+      const buttons = conflict4.createDiv({ cls: "cst-actions" });
       const keep = buttons.createEl("button", { text: "Keep Current" });
       this.bindMigrationAction(keep, "Keep current glove profile", async () => {
         working.pendingGloves = sd.gloves || "Unknown";
@@ -19478,6 +21490,7 @@ var LegacyTemplateMigrationModal = class extends Modal {
     destStatus.setAttribute("role", "status");
     destStatus.setAttribute("aria-live", "polite");
     const destinationEditor = destPane.createEl("textarea", { cls: "cst-migration-editor cst-destination-editor" });
+    bindFieldExit(destinationEditor);
     this.destinationEditor = destinationEditor;
     destinationEditor.setAttribute("aria-labelledby", destinationHeading.id);
     destinationEditor.setAttribute("aria-describedby", destStatus.id);
@@ -19650,64 +21663,75 @@ var CSTSettingsTab = class extends PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
     containerEl.addClass("cst-settings-editor");
-    containerEl.onkeydown = exitSingleLineOnEnter;
     containerEl.createEl("h2", { text: "CST Notes" });
-    let stagedContentRoot = this.plugin.settings.contentRoot;
-    let stagedBackendRoot = this.plugin.settings.backendRoot;
-    const persistSetting = async (key4, value, label) => {
-      const previous = this.plugin.settings[key4];
-      this.plugin.settings[key4] = value;
+    const persistSetting = async (key5, value, label) => {
+      const previous = this.plugin.settings[key5];
+      this.plugin.settings[key5] = value;
       try {
         await this.plugin.saveSettings();
       } catch (error) {
-        this.plugin.settings[key4] = previous;
+        this.plugin.settings[key5] = previous;
         console.error(`CST setting save failed: ${label}`, error);
         new Notice(`${label} was not saved: ${error.message || error}`);
       }
     };
-    new Setting(containerEl).setName("Content root").setDesc("Only this tree is treated as the CST case database.").addText((t) => t.setValue(stagedContentRoot).onChange((v) => {
-      stagedContentRoot = v;
-    }));
-    new Setting(containerEl).setName("Backend root").setDesc("All generated/admin/template/data infrastructure lives here.").addText((t) => t.setValue(stagedBackendRoot).onChange((v) => {
-      stagedBackendRoot = v;
-    }));
-    new Setting(containerEl).setName("Apply root paths").setDesc("Root paths are staged above and are never committed while you type. Initialized vaults are locked to prevent an accidental split; moving a live database requires a dedicated migration.").addButton((button) => button.setButtonText("Validate and Apply").setCta().onClick(async () => {
-      const previousContentRoot = this.plugin.settings.contentRoot;
-      const previousBackendRoot = this.plugin.settings.backendRoot;
-      try {
-        const contentRoot = validateConfiguredVaultRoot(stagedContentRoot, "Content root");
-        const backendRoot = validateConfiguredVaultRoot(stagedBackendRoot, "Backend root");
-        if (vaultPathsOverlap(contentRoot, backendRoot)) throw new Error("Content root and Backend root must be separate, non-nested folders.");
-        const launcher = normalizePath(this.plugin.settings.launcherPath || "CST App.md");
-        if (launcher === contentRoot || launcher.startsWith(contentRoot + "/") || launcher === backendRoot || launcher.startsWith(backendRoot + "/")) {
-          throw new Error("The launcher note must stay outside both managed roots.");
+    if (!this.plugin.settings.initialized) {
+      new Setting(containerEl).setName("Set up CST Notes").setDesc("Create your workspace or check an existing one before making changes.").addButton((b) => b.setButtonText("Open setup").setCta().onClick(() => this.plugin.openSetup()));
+      const storage = containerEl.createEl("details", { cls: "cst-setup-storage" });
+      storage.createEl("summary", { text: "Choose storage folders" });
+      let stagedContentRoot = this.plugin.settings.contentRoot;
+      let stagedBackendRoot = this.plugin.settings.backendRoot;
+      new Setting(storage).setName("Content root").setDesc("CST Notes looks for specialties, surgeons and cases here.").addText((t) => {
+        bindFieldExit(t.inputEl);
+        t.setValue(stagedContentRoot).onChange((v) => {
+          stagedContentRoot = v;
+        });
+      });
+      new Setting(storage).setName("Backend root").setDesc("CST Notes stores templates, profiles and app data here.").addText((t) => {
+        bindFieldExit(t.inputEl);
+        t.setValue(stagedBackendRoot).onChange((v) => {
+          stagedBackendRoot = v;
+        });
+      });
+      new Setting(storage).setName("Apply root paths").setDesc("Choose separate folders before setup. Paths are locked once CST data exists.").addButton((button) => button.setButtonText("Validate and Apply").setCta().onClick(async () => {
+        const previousContentRoot = this.plugin.settings.contentRoot;
+        const previousBackendRoot = this.plugin.settings.backendRoot;
+        try {
+          const contentRoot = validateConfiguredVaultRoot(stagedContentRoot, "Content root");
+          const backendRoot = validateConfiguredVaultRoot(stagedBackendRoot, "Backend root");
+          if (vaultPathsOverlap(contentRoot, backendRoot)) throw new Error("Content root and Backend root must be separate, non-nested folders.");
+          const launcher = normalizePath(this.plugin.settings.launcherPath || "CST App.md");
+          if (launcher === contentRoot || launcher.startsWith(contentRoot + "/") || launcher === backendRoot || launcher.startsWith(backendRoot + "/")) {
+            throw new Error("The launcher note must stay outside both managed roots.");
+          }
+          if (contentRoot === this.plugin.settings.contentRoot && backendRoot === this.plugin.settings.backendRoot) {
+            new Notice("CST root paths are unchanged.");
+            return;
+          }
+          const existing = this.plugin.detectExistingCSTArtifacts();
+          if (this.plugin.settings.initialized || existing.exists) {
+            throw new Error("Root paths are locked because CST data already exists. No setting was changed.");
+          }
+          this.plugin.settings.contentRoot = contentRoot;
+          this.plugin.settings.backendRoot = backendRoot;
+          await this.plugin.saveSettings();
+          this.plugin.updateManagedBodyClass();
+          new Notice("CST root paths saved. Initialize CST Notes to create the new empty structure.");
+          this.display();
+        } catch (error) {
+          this.plugin.settings.contentRoot = previousContentRoot;
+          this.plugin.settings.backendRoot = previousBackendRoot;
+          new Notice(error.message || String(error));
         }
-        if (contentRoot === this.plugin.settings.contentRoot && backendRoot === this.plugin.settings.backendRoot) {
-          new Notice("CST root paths are unchanged.");
-          return;
-        }
-        const existing = this.plugin.detectExistingCSTArtifacts();
-        if (this.plugin.settings.initialized || existing.exists) {
-          throw new Error("Root paths are locked because CST data already exists. No setting was changed.");
-        }
-        this.plugin.settings.contentRoot = contentRoot;
-        this.plugin.settings.backendRoot = backendRoot;
-        await this.plugin.saveSettings();
-        this.plugin.updateManagedBodyClass();
-        new Notice("CST root paths saved. Initialize CST Notes to create the new empty structure.");
-        this.display();
-      } catch (error) {
-        this.plugin.settings.contentRoot = previousContentRoot;
-        this.plugin.settings.backendRoot = previousBackendRoot;
-        new Notice(error.message || String(error));
-      }
-    }));
-    glove_settings_exports.renderGloveSettingsEditor(containerEl, this.plugin);
-    new Setting(containerEl).setName("Open CST app at startup").setDesc("Desktop opens the CST view in the right sidebar; mobile opens it as a normal tab.").addToggle((t) => t.setValue(!!this.plugin.settings.autoOpenSidebar).onChange((v) => {
+      }));
+      glove_settings_exports.renderGloveSettingsEditor(containerEl, this.plugin);
+    } else this.plugin.renderConfig(containerEl);
+    new Setting(containerEl).setName("Open CST app at startup").setDesc("Reopen CST Notes in its current pane, or start it in a new tab.").addToggle((t) => t.setValue(!!this.plugin.settings.autoOpenSidebar).onChange((v) => {
       void persistSetting("autoOpenSidebar", v, "Open CST app at startup");
     }));
-    new Setting(containerEl).setName("Open CST app").addButton((b) => b.setButtonText("Open").onClick(() => this.plugin.navigateFromUI("Open CST app", () => this.plugin.activateSidebar())));
-    new Setting(containerEl).setName("Initialize / repair").addButton((b) => b.setButtonText("Open setup").onClick(() => new SetupModal(this.plugin, true).open()));
+    if (!this.plugin.settings.initialized) return;
+    new Setting(containerEl).setName("Open CST app").addButton((b) => b.setButtonText("Open").onClick(() => this.plugin.withSetup(() => this.plugin.navigateFromUI("Open CST app", () => this.plugin.activateSidebar()))));
+    new Setting(containerEl).setName("Initialize / repair").addButton((b) => b.setButtonText("Open setup").onClick(() => this.plugin.openSetup()));
   }
 };
 module.exports = CSTNotesPlugin;
